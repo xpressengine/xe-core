@@ -189,6 +189,8 @@ class documentController extends document
 	 * @param object $obj
 	 * @param bool $manual_inserted
 	 * @param bool $isRestore
+	 * @param bool $isLatest
+	 * @param bool $anonymous Optional trailing argument, kept out of the signature for subclass compatibility.
 	 * @return object
 	 */
 	function insertDocument($obj, $manual_inserted = false, $isRestore = false, $isLatest = true)
@@ -196,6 +198,11 @@ class documentController extends document
 		if(!$manual_inserted && !checkCSRF())
 		{
 			return new BaseObject(-1, 'msg_invalid_request');
+		}
+
+		if(!empty($obj->document_srl) && !$manual_inserted && !$isRestore && !checkUserSequence($obj->document_srl))
+		{
+			return new BaseObject(-1, 'msg_not_permitted');
 		}
 
 		// begin transaction
@@ -217,13 +224,14 @@ class documentController extends document
 		
 		if($obj->notify_message != 'Y') $obj->notify_message = 'N';
 		if(!$obj->email_address) $obj->email_address = '';
-		if(!$isRestore) $obj->ipaddress = $_SERVER['REMOTE_ADDR'];
 
-                // can modify regdate only manager
-                $grant = Context::get('grant');
+		// only manager can modify regdate, last_update, last_updater
+		$grant = Context::get('grant');
 		if(!$grant->manager)
 		{
 			unset($obj->regdate);
+			unset($obj->last_update);
+			unset($obj->last_updater);
 		}
 		
 		// Serialize the $extra_vars, check the extra_vars type, because duplicate serialized avoid
@@ -233,12 +241,45 @@ class documentController extends document
 		unset($obj->_saved_doc_title);
 		unset($obj->_saved_doc_content);
 		unset($obj->_saved_doc_message);
+
+		// Add the current user's info, unless it is a guest post
+		$anonymous = func_num_args() > 4 ? func_get_arg(4) === true
+			: (!$manual_inserted && !$isRestore && getModel('member')->isAnonymousBoard($obj->module_srl));
+		$logged_info = Context::get('logged_info');
+		if($anonymous)
+		{
+			getModel('member')->anonymizeAuthor($obj, isset($logged_info->member_srl) ? $logged_info->member_srl : 0);
+		}
+		elseif($logged_info->member_srl && !$manual_inserted && !$isRestore)
+		{
+			$obj->member_srl = $logged_info->member_srl;
+			$obj->user_id = htmlspecialchars_decode($logged_info->user_id);
+			$obj->user_name = htmlspecialchars_decode($logged_info->user_name);
+			$obj->nick_name = htmlspecialchars_decode($logged_info->nick_name);
+			$obj->email_address = $logged_info->email_address;
+			$obj->homepage = $logged_info->homepage;
+		}
+		elseif(!$logged_info->member_srl && !$manual_inserted && !$isRestore)
+		{
+			unset($obj->member_srl);
+			unset($obj->user_id);
+		}
+		if(!$manual_inserted && !$isRestore)
+		{
+			foreach(array('readed_count', 'voted_count', 'blamed_count', 'comment_count', 'trackback_count', 'uploaded_count') as $counter) $obj->{$counter} = 0;
+			$obj->ipaddress = $_SERVER['REMOTE_ADDR'];
+		}
+
 		// Call a trigger (before)
 		$output = ModuleHandler::triggerCall('document.insertDocument', 'before', $obj);
 		if(!$output->toBool()) return $output;
 		// Register it if no given document_srl exists
 		if(!$obj->document_srl) $obj->document_srl = getNextSequence();
-		elseif(!$manual_inserted && !$isRestore && !checkUserSequence($obj->document_srl)) return new BaseObject(-1, 'msg_not_permitted');
+		if(!$manual_inserted && !$isRestore)
+		{
+			$oFileModel = getModel('file');
+			$obj->uploaded_count = $oFileModel->getFilesCount($obj->document_srl);
+		}
 
 		$oDocumentModel = getModel('document');
 		// Set to 0 if the category_srl doesn't exist
@@ -260,23 +301,11 @@ class documentController extends document
 		{
 			$obj->password = getModel('member')->hashPassword($obj->password);
 		}
-		// Insert member's information only if the member is logged-in and not manually registered.
-		$logged_info = Context::get('logged_info');
-		if(Context::get('is_logged') && !$manual_inserted && !$isRestore)
-		{
-			$obj->member_srl = $logged_info->member_srl;
 
-			// user_id, user_name and nick_name already encoded
-			$obj->user_id = htmlspecialchars_decode($logged_info->user_id);
-			$obj->user_name = htmlspecialchars_decode($logged_info->user_name);
-			$obj->nick_name = htmlspecialchars_decode($logged_info->nick_name);
-			$obj->email_address = $logged_info->email_address;
-			$obj->homepage = $logged_info->homepage;
-		}
 		// If the tile is empty, extract string from the contents.
-		$obj->title = htmlspecialchars($obj->title, ENT_COMPAT | ENT_HTML401, 'UTF-8', false);
+		$obj->title = escape($obj->title, false);
 		settype($obj->title, "string");
-		if($obj->title == '') $obj->title = cut_str(trim(strip_tags(nl2br($obj->content))),20,'...');
+		if($obj->title == '') $obj->title = escape(cut_str(trim(strip_tags(nl2br($obj->content))),20,'...'), false);
 		// If no tile extracted from the contents, leave it untitled.
 		if($obj->title == '') $obj->title = 'Untitled';
 		// Remove XE's own tags from the contents.
@@ -356,6 +385,7 @@ class documentController extends document
 	 * @param object $source_obj
 	 * @param object $obj
 	 * @param bool $manual_updated
+	 * @param bool $anonymous Optional trailing argument, kept out of the signature for subclass compatibility.
 	 * @return object
 	 */
 	function updateDocument($source_obj, $obj, $manual_updated = FALSE)
@@ -370,6 +400,36 @@ class documentController extends document
 		if(!$source_obj->document_srl || !$obj->document_srl) return new BaseObject(-1,'msg_invalied_request');
 		if(!$obj->status && $obj->is_secret == 'Y') $obj->status = 'SECRET';
 		if(!$obj->status) $obj->status = 'PUBLIC';
+
+		$anonymous = func_num_args() > 3 ? func_get_arg(3) === true
+			: (!$manual_updated && getModel('member')->isAnonymousBoard($source_obj->get('module_srl')));
+
+		// Preserve original author info.
+		if ($source_obj->get('member_srl'))
+		{
+			$obj->member_srl = $source_obj->get('member_srl');
+			$obj->user_id = $source_obj->get('user_id');
+			$obj->user_name = $source_obj->get('user_name');
+			$obj->nick_name = $source_obj->get('nick_name');
+			$obj->email_address = $source_obj->get('email_address');
+			$obj->homepage = $source_obj->get('homepage');
+			$obj->ipaddress = $source_obj->get('ipaddress');
+		}
+		else
+		{
+			unset($obj->member_srl);
+			unset($obj->user_id);
+		}
+
+		if($anonymous)
+		{
+			getModel('member')->anonymizeStoredAuthor($obj, $source_obj);
+		}
+		elseif($obj->member_srl < 0)
+		{
+			$obj->email_address = $obj->homepage = $obj->user_id = '';
+			$obj->user_name = $obj->nick_name = 'anonymous';
+		}
 
 		// Call a trigger (before)
 		$output = ModuleHandler::triggerCall('document.updateDocument', 'before', $obj);
@@ -397,15 +457,11 @@ class documentController extends document
 			$args->document_srl = $obj->document_srl;
 			$args->module_srl = $module_srl;
 			if($document_config->use_history == 'Y') $args->content = $source_obj->get('content');
-			$args->nick_name = $source_obj->get('nick_name');
-			$args->member_srl = $source_obj->get('member_srl');
+			$args->nick_name = $anonymous ? $obj->nick_name : $source_obj->get('nick_name');
+			$args->member_srl = $anonymous ? $obj->member_srl : $source_obj->get('member_srl');
 			$args->regdate = $source_obj->get('last_update');
 			$args->ipaddress = $_SERVER['REMOTE_ADDR'];
 			$output = executeQuery("document.insertHistory", $args);
-		}
-		else
-		{
-			$obj->ipaddress = $source_obj->get('ipaddress');
 		}
 		// List variables
 		if($obj->comment_status) $obj->commentStatus = $obj->comment_status;
@@ -423,11 +479,13 @@ class documentController extends document
 		
 		if($obj->notify_message != 'Y') $obj->notify_message = 'N';
 		
-		// can modify regdate only manager
-                $grant = Context::get('grant');
+		// only manager can modify regdate, last_update, last_updater
+		$grant = Context::get('grant');
 		if(!$grant->manager)
 		{
 			unset($obj->regdate);
+			unset($obj->last_update);
+			unset($obj->last_updater);
 		}
 		
 		// Serialize the $extra_vars
@@ -453,8 +511,8 @@ class documentController extends document
 			$obj->password = getModel('member')->hashPassword($obj->password);
 		}
 
-		// If an author is identical to the modifier or history is used, use the logged-in user's information.
-		if(Context::get('is_logged') && !$manual_updated)
+		// If an author is identical to the modifier, use the logged-in user's information.
+		if(Context::get('is_logged') && !$manual_updated && !$anonymous)
 		{
 			if($source_obj->get('member_srl')==$logged_info->member_srl)
 			{
@@ -467,7 +525,7 @@ class documentController extends document
 		}
 
 		// For the document written by logged-in user however no nick_name exists
-		if($source_obj->get('member_srl')&& !$obj->nick_name)
+		if(!$anonymous && $source_obj->get('member_srl') && !$obj->nick_name)
 		{
 			$obj->member_srl = $source_obj->get('member_srl');
 			$obj->user_name = $source_obj->get('user_name');
@@ -476,9 +534,9 @@ class documentController extends document
 			$obj->homepage = $source_obj->get('homepage');
 		}
 		// If the tile is empty, extract string from the contents.
-		$obj->title = htmlspecialchars($obj->title, ENT_COMPAT | ENT_HTML401, 'UTF-8', false);
+		$obj->title = escape($obj->title, false);
 		settype($obj->title, "string");
-		if($obj->title == '') $obj->title = cut_str(strip_tags($obj->content),20,'...');
+		if($obj->title == '') $obj->title = escape(cut_str(trim(strip_tags(nl2br($obj->content))),20,'...'), false);
 		// If no tile extracted from the contents, leave it untitled.
 		if($obj->title == '') $obj->title = 'Untitled';
 		// Remove XE's own tags from the contents.
@@ -490,6 +548,11 @@ class documentController extends document
 				$obj->content = htmlspecialchars($obj->content, ENT_COMPAT | ENT_HTML401, 'UTF-8', false);
 			}
 			$obj->content = nl2br($obj->content);
+		}
+		// Remove iframe and script if not a top adminisrator in the session.
+		if($logged_info->is_admin != 'Y')
+		{
+			$obj->content = removeHackTag($obj->content);
 		}
 		// Change not extra vars but language code of the original document if document's lang_code is different from author's setting.
 		if($source_obj->get('lang_code') != Context::getLangType())
@@ -513,11 +576,6 @@ class documentController extends document
 				$obj->title = $document_output->data->title;
 				$obj->content = $document_output->data->content;
 			}
-		}
-		// Remove iframe and script if not a top adminisrator in the session.
-		if($logged_info->is_admin != 'Y')
-		{
-			$obj->content = removeHackTag($obj->content);
 		}
 		// if temporary document, regdate is now setting
 		if($source_obj->get('status') == $this->getConfigStatus('temp')) $obj->regdate = date('YmdHis');
@@ -1724,6 +1782,10 @@ class documentController extends document
 
 		$oDocumentModel = getModel('document');
 		$source_category = $oDocumentModel->getCategory($source_category_srl);
+		if(!$source_category)
+		{
+			return new BaseObject(-1, 'msg_not_founded');
+		}
 		// Check permissions
 		$oModuleModel = getModel('module');
 		$columnList = array('module_srl', 'module');
@@ -1783,21 +1845,27 @@ class documentController extends document
 		// List variables
 		$args = Context::gets('module_srl','category_srl');
 
-		$oDB = &DB::getInstance();
-		$oDB->begin();
 		// Check permissions
 		$oModuleModel = getModel('module');
 		$columnList = array('module_srl', 'module');
 		$module_info = $oModuleModel->getModuleInfoByModuleSrl($args->module_srl, $columnList);
+		if(!$module_info) return new BaseObject(-1, 'msg_not_founded');
 		$grant = $oModuleModel->getGrant($module_info, Context::get('logged_info'));
 		if(!$grant->manager) return new BaseObject(-1,'msg_not_permitted');
 
 		$oDocumentModel = getModel('document');
 		// Get original information
 		$category_info = $oDocumentModel->getCategory($args->category_srl);
-		if($category_info->parent_srl) $parent_srl = $category_info->parent_srl;
+		if(!$category_info || (int)$category_info->module_srl !== (int)$module_info->module_srl)
+		{
+			return new BaseObject(-1, 'msg_not_founded');
+		}
+		$parent_srl = $category_info->parent_srl;
 		// Display an error that the category cannot be deleted if it has a child node
 		if($oDocumentModel->getCategoryChlidCount($args->category_srl)) return new BaseObject(-1, 'msg_cannot_delete_for_child');
+
+		$oDB = &DB::getInstance();
+		$oDB->begin();
 		// Remove from the DB
 		$output = $this->deleteCategory($args->category_srl);
 		if(!$output->toBool())
@@ -2248,6 +2316,21 @@ class documentController extends document
 		$message_content = strip_tags(Context::get('message_content'));
 		if($message_content) $message_content = nl2br($message_content);
 
+		// Copying or moving into a module requires management and posting
+		// permission in the destination, not only in the source module.
+		if($type == 'move' || $type == 'copy')
+		{
+			if(!$module_srl) return new BaseObject(-1, 'fail_to_move');
+			$oModuleModel = getModel('module');
+			$target_module_info = $oModuleModel->getModuleInfoByModuleSrl($module_srl);
+			if(!$target_module_info) return new BaseObject(-1, 'msg_not_founded');
+			$target_grant = $oModuleModel->getGrant($target_module_info, Context::get('logged_info'));
+			if(!$target_grant->manager || empty($target_grant->write_document))
+			{
+				return new BaseObject(-1, 'msg_not_permitted');
+			}
+		}
+
 		$cart = Context::get('cart');
 		$document_srl_list = (!is_array($cart)) ? explode('|@|', $cart) : $cart;
 
@@ -2396,16 +2479,32 @@ class documentController extends document
 	function procDocumentTempSave()
 	{
 		// Check login information
-		if(!Context::get('is_logged')) return new BaseObject(-1, 'msg_not_logged');
-		$module_info = Context::get('module_info');
 		$logged_info = Context::get('logged_info');
+		if(!Context::get('is_logged') || empty($logged_info->member_srl) || $logged_info->member_srl <= 0)
+		{
+			return new BaseObject(-1, 'msg_not_logged');
+		}
+		$module_info = $this->module_info;
+		if(empty($module_info->module_srl)) return new BaseObject(-1, 'msg_invalid_request');
+
+		if($module_info->module === 'board')
+		{
+			$grant = getModel('module')->getGrant($module_info, $logged_info);
+			if(empty($grant->access) || empty($grant->write_document)) return new BaseObject(-1, 'msg_not_permitted');
+		}
 
 		// Get form information
 		$obj = Context::getRequestVars();
-		// Change the target module to log-in information
+		$id = isset($obj->document_srl) && $obj->document_srl !== '' ? $obj->document_srl : 0;
+		if((!is_int($id) && !is_string($id)) || filter_var($id, FILTER_VALIDATE_INT) === false || $id < 0)
+		{
+			return new BaseObject(-1, 'msg_invalid_request');
+		}
+		$obj->document_srl = (int)$id;
 		$obj->module_srl = $module_info->module_srl;
 		$obj->status = $this->getConfigStatus('temp');
-		unset($obj->is_notice);
+		unset($obj->is_notice, $obj->extra_vars, $obj->password_is_hashed, $obj->list_order, $obj->ipaddress, $obj->uploaded_count);
+		if(!$this->grant->manager) unset($obj->title_color, $obj->title_bold);
 
 		// Extract from beginning part of contents in the guestbook
 		if(!$obj->title)
@@ -2415,13 +2514,14 @@ class documentController extends document
 
 		$oDocumentModel = getModel('document');
 		$oDocumentController = getController('document');
-		// Check if already exist geulinji
-		$oDocument = $oDocumentModel->getDocument($obj->document_srl, $this->grant->manager);
+
+		// Check if already exists
+		$oDocument = $oDocumentModel->getDocument($obj->document_srl);
 
 		// Update if already exists
 		if($oDocument->isExists() && $oDocument->document_srl == $obj->document_srl)
 		{
-			if($oDocument->get('module_srl') != $obj->module_srl)
+			if($oDocument->get('module_srl') != $obj->module_srl || $oDocument->get('status') !== $obj->status)
 			{
 				return new BaseObject(-1, 'msg_invalid_request');
 			}
@@ -2429,24 +2529,21 @@ class documentController extends document
 			{
 				return new BaseObject(-1, 'msg_invalid_request');
 			}
-			//if exist document status is already public, use temp status can point problem
-			$obj->status = $oDocument->get('status');
+			$obj->uploaded_count = getModel('file')->getFilesCount($obj->document_srl);
 			$output = $oDocumentController->updateDocument($oDocument, $obj);
-			$msg_code = 'success_updated';
-			// Otherwise, get a new
 		}
 		else
 		{
 			$output = $oDocumentController->insertDocument($obj);
-			$msg_code = 'success_registed';
-			$obj->document_srl = $output->get('document_srl');
-			$oDocument = $oDocumentModel->getDocument($obj->document_srl, $this->grant->manager);
 		}
-		// Set the attachment to be invalid state
-		if($oDocument->hasUploadedFiles())
+		if(!$output->toBool()) return $output;
+		$obj->document_srl = $output->get('document_srl');
+
+		// Only a successfully saved draft may change its attachments' validity.
+		if($obj->uploaded_count)
 		{
 			$args = new stdClass;
-			$args->upload_target_srl = $oDocument->document_srl;
+			$args->upload_target_srl = $obj->document_srl;
 			$args->isvalid = 'N';
 			executeQuery('file.updateFileValid', $args);
 		}

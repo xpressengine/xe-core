@@ -192,7 +192,8 @@ class memberView extends member
 	function dispMemberSignUpForm()
 	{
 		//setcookie for redirect url in case of going to member sign up
-		setcookie("XE_REDIRECT_URL", $_SERVER['HTTP_REFERER']);
+		$referer_url = isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : '';
+		setcookie("XE_REDIRECT_URL", Security::getSafeRedirectURL($referer_url));
 
 		$member_config = $this->member_config;
 
@@ -251,6 +252,8 @@ class memberView extends member
 			Context::set('identifierValue', $logged_info->user_id);
 		}
 
+		$return_act = Context::get('act') === 'dispMemberModifyEmailAddress' ? 'dispMemberModifyEmailAddress' : 'dispMemberModifyInfo';
+		Context::set('success_return_url', getUrl('', 'mid', Context::get('mid'), 'act', $return_act));
 		$this->setTemplateFile('rechecked_password');
 	}
 
@@ -386,10 +389,11 @@ class memberView extends member
 		$oMemberModel = getModel('member');
 		// A message appears if the user is not logged-in
 		if(!$oMemberModel->isLogged()) return $this->stop('msg_not_logged');
-		// Get the saved document(module_srl is set to member_srl instead)
+		// Anonymous drafts store the owner's member number with the opposite sign.
 		$logged_info = Context::get('logged_info');
+		if(empty($logged_info->member_srl) || $logged_info->member_srl <= 0) return $this->stop('msg_not_logged');
 		$args = new stdClass();
-		$args->member_srl = $logged_info->member_srl;
+		$args->member_srls = array($logged_info->member_srl, -$logged_info->member_srl);
 		$args->page = (int)Context::get('page');
 		$args->statusList = array('TEMP');
 
@@ -430,7 +434,7 @@ class memberView extends member
 		if($XE_VALIDATOR_ERROR < -10 && $XE_VALIDATOR_ERROR > -21)
 			Context::set('referer_url', getUrl('')); 
 		else
-			Context::set('referer_url', htmlspecialchars($_SERVER['HTTP_REFERER'], ENT_COMPAT | ENT_HTML401, 'UTF-8', false));
+			Context::set('referer_url', htmlspecialchars(Security::getSafeRedirectURL(isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : ''), ENT_QUOTES, 'UTF-8', true));
 
 		// Set a template file
 		$this->setTemplateFile('login_form');
@@ -504,12 +508,14 @@ class memberView extends member
 	 */
 	function dispMemberLogout()
 	{
+		if(!Security::checkLogoutRequest()) return $this->showLogoutConfirmation('dispMemberLogout');
 		$oMemberController = getController('member');
 		$output = $oMemberController->procMemberLogout();
+		if(!$output->toBool()) return $output;
 		if(!$output->redirect_url)
 			$this->setRedirectUrl(getNotEncodedUrl('act', ''));
 		else
-			$this->setRedirectUrl($output->redirect_url);
+			$this->setRedirectUrl($output->redirect_url, NULL, TRUE);
 
 		return;
 	}
@@ -587,7 +593,6 @@ class memberView extends member
 	{
 		if($_SESSION['rechecked_password_step'] != 'VALIDATE_PASSWORD' && $_SESSION['rechecked_password_step'] != 'INPUT_DATA')
 		{
-			Context::set('success_return_url', getUrl('', 'mid', Context::get('mid'), 'act', 'dispMemberModifyEmailAddress'));
 			$this->dispMemberModifyInfoBefore();
 			return;
 		}
@@ -647,13 +652,7 @@ class memberView extends member
 		$member_srl = Context::get('member_srl');
 		$module_srl = Context::get('module_srl');
 
-		// check grant
-		$oModuleModel = getModel('module');
-		$columnList = array('module_srl', 'module');
-		$module_info = $oModuleModel->getModuleInfoByModuleSrl($module_srl, $columnList);
-		$grant = $oModuleModel->getGrant($module_info, Context::get('logged_info'));
-
-		if(!$grant->manager) return new BaseObject(-1,'msg_not_permitted');
+		if(!$this->canManageSpammer($member_srl)) return new BaseObject(-1,'msg_not_permitted');
 
 		$oMemberModel = getModel('member');
 

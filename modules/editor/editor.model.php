@@ -286,9 +286,25 @@ class editorModel extends editor
 			Context::set('upload_status', $upload_status);
 			// Upload enabled (internally caching)
 			$oFileController = getController('file');
-			$oFileController->setUploadInfo($editor_sequence, $upload_target_srl);
+			$oFileController->setUploadInfo($editor_sequence, $upload_target_srl, isset($option->module_srl) ? $option->module_srl : 0);
+
+			// Set editor mid
+			if (!empty($option->module_srl))
+			{
+				$oModuleModel = getModel('module');
+				$editor_module_info = $oModuleModel->getModuleInfoByModuleSrl($option->module_srl);
+				$option->mid = isset($editor_module_info->mid) ? $editor_module_info->mid : null;
+			}
+			if (!empty($option->mid))
+			{
+				Context::addHtmlFooter('<script> var editor_mid = ' . json_encode($option->mid) . '; </script>');
+			}
+
 			// Check if the file already exists
-			if($upload_target_srl) $files_count = $oFileModel->getFilesCount($upload_target_srl);
+			if ($upload_target_srl)
+			{
+				$files_count = $oFileModel->getFilesCount($upload_target_srl);
+			}
 		}
 		Context::set('files_count', (int)$files_count);
 
@@ -310,11 +326,11 @@ class editorModel extends editor
 		$site_srl = (int)$site_module_info->site_srl;
 		if($enable_component)
 		{
-			if(!Context::get('component_list'))
-			{
-				$component_list = $this->getComponentList(true, $site_srl);
-				Context::set('component_list', $component_list);
-			}
+			Context::set('component_list', $this->getComponentList(true, $site_srl));
+		}
+		else
+		{
+			Context::set('component_list', array());
 		}
 		Context::set('enable_component', $enable_component);
 		Context::set('enable_default_component', $enable_default_component);
@@ -365,6 +381,7 @@ class editorModel extends editor
 
 		$config = new stdClass();
 		$config->module_type = $type;
+		$config->module_srl = (int)$module_srl;
 
 		// Configurations listed according to a type
 		if($type == 'document')
@@ -492,59 +509,65 @@ class editorModel extends editor
 	 */
 	function getSavedDoc($upload_target_srl)
 	{
-		$auto_save_args = new stdClass();
-		$auto_save_args->module_srl = Context::get('module_srl');
-		// Get the current module if module_srl doesn't exist
-		if(!$auto_save_args->module_srl)
+		$module_info = $this->getAutosaveModuleInfo();
+		if(!$module_info) return;
+		$args = $this->getAutosaveIdentity($module_info->module_srl);
+		if(!$args) return;
+		$output = executeQueryArray('editor.getSavedDocument', $args);
+		if(!$output->toBool() || !$output->data) return;
+		$rows = $output->data;
+		$saved_doc = is_array($rows) ? reset($rows) : $rows;
+		if(!is_object($saved_doc) || (string)$saved_doc->module_srl !== (string)$args->module_srl || (string)$saved_doc->member_srl !== (string)$args->member_srl) return;
+		if(!$args->member_srl && (empty($saved_doc->certify_key) || $saved_doc->certify_key !== $args->certify_key)) return;
+		$saved_doc = clone $saved_doc;
+		$files = $this->getAutosaveFiles($saved_doc->document_srl, $args->module_srl, !$args->member_srl);
+		if($files === false) return;
+		if($files === null)
 		{
-			$current_module_info = Context::get('current_module_info');
-			$auto_save_args->module_srl = $current_module_info->module_srl;
+			// An old guest row can still supply text, without rebinding unverified files.
+			$saved_doc->document_srl = 0;
+			$files = array();
 		}
-		// Find a document by using member_srl for logged-in user and ipaddress for non-logged user
-		if(Context::get('is_logged'))
+		if($saved_doc->document_srl && !$files)
 		{
-			$logged_info = Context::get('logged_info');
-			$auto_save_args->member_srl = $logged_info->member_srl;
+			$issued_target = false;
+			if(checkUserSequence($saved_doc->document_srl) && !empty($_SESSION['upload_info']))
+			{
+				foreach($_SESSION['upload_info'] as $upload_info)
+				{
+					if(!empty($upload_info->enabled) && isset($upload_info->module_srl, $upload_info->upload_target_srl) &&
+						(int)$upload_info->module_srl === (int)$args->module_srl && (int)$upload_info->upload_target_srl === (int)$saved_doc->document_srl) $issued_target = true;
+				}
+			}
+			// A legacy row alone cannot reserve an arbitrary, unused document sequence.
+			if(!$issued_target) $saved_doc->document_srl = 0;
 		}
-		else
-		{
-			$auto_save_args->certify_key = $_COOKIE['autosave_certify_key_' . $auto_save_args->module_srl];
-			// @see https://github.com/xpressengine/xe-core/issues/2208
-			// 변경 이전에 작성된 게시물 호환성 유지
-			if(!$auto_save_args->certify_key) $auto_save_args->ipaddress = $_SERVER['REMOTE_ADDR'];
-		}
-		// Extract auto-saved data from the DB
-		$output = executeQuery('editor.getSavedDocument', $auto_save_args);
-		$saved_doc = $output->data;
-		// Return null if no result is auto-saved
-		if(!$saved_doc) return;
 
-		if($saved_doc->certify_key && !isset($auto_save_args->certify_key))
+		// Refilter legacy rows as well as new autosaves before returning them to an editor.
+		$saved_doc->title = escape($saved_doc->title, false);
+		$saved_doc->content = removeHackTag(preg_replace('!<\!--(Before|After)(Document|Comment)\(([0-9]+),([0-9]+)\)-->!is', '', $saved_doc->content));
+		if($upload_target_srl && !Context::get('document_srl'))
 		{
-			return;
+			if(!checkUserSequence($upload_target_srl)) return;
+			if((int)$saved_doc->document_srl !== (int)$upload_target_srl && !is_array($this->getAutosaveFiles($upload_target_srl, $args->module_srl))) return;
+			if($saved_doc->document_srl && (int)$saved_doc->document_srl !== (int)$upload_target_srl)
+			{
+				$oFileController = getController('file');
+				$output = $oFileController->moveFile($saved_doc->document_srl, $args->module_srl, $upload_target_srl);
+				// Legacy fileController::moveFile() returns void on success.
+				if($output instanceof BaseObject && !$output->toBool()) return;
+			}
+			$saved_doc->document_srl = (int)$upload_target_srl;
+			$update = clone $args;
+			$update->document_srl = $saved_doc->document_srl;
+			$output = executeQuery('editor.updateSavedDocTarget', $update);
+			if(!$output->toBool()) return;
 		}
-
-		// Check if the auto-saved document already exists
-		$oDocumentModel = getModel('document');
-		$oSaved = $oDocumentModel->getDocument($saved_doc->document_srl);
-		if($oSaved->isExists()) return;
-		// Move all the files if the auto-saved data contains document_srl and file
-		// Then set document_srl to editor_sequence
-		if($saved_doc->document_srl && $upload_target_srl && !Context::get('document_srl'))
+		if(!$args->member_srl)
 		{
-			$saved_doc->module_srl = $auto_save_args->module_srl;
-			$oFileController = getController('file');
-			$oFileController->moveFile($saved_doc->document_srl, $saved_doc->module_srl, $upload_target_srl);
+			foreach($files as $file) $_SESSION['__XE_UPLOADING_FILES_INFO__'][$file->file_srl] = true;
 		}
-		else if($upload_target_srl) $saved_doc->document_srl = $upload_target_srl;
-		// Change auto-saved data
-		$saved_doc->certify_key = $auto_save_args->certify_key;
-		$oEditorController = getController('editor');
-		$oEditorController->deleteSavedDoc(false);
-		$oEditorController->doSaveDoc($saved_doc);
-
-		setUserSequence($saved_doc->document_srl);
-
+		if($saved_doc->document_srl) setUserSequence($saved_doc->document_srl);
 		return $saved_doc;
 	}
 

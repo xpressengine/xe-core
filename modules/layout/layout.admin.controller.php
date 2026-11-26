@@ -429,7 +429,7 @@ class layoutAdminController extends layout
 		$path = $oLayoutModel->getUserLayoutImagePath($layout_srl);
 		if(!is_dir($path)) FileHandler::makeDir($path);
 
-		$filename = strtolower($source['name']);
+		$filename = strtolower(UploadFileFilter::sanitizeFilename($source['name']));
 		if($filename != urlencode($filename))
 		{
 			$ext = substr(strrchr($filename,'.'),1);
@@ -437,7 +437,7 @@ class layoutAdminController extends layout
 		}
 
 		// Check uploaded file
-		if(!checkUploadedFile($source['tmp_name'])) return false;
+		if(!checkUploadedFile($source['tmp_name'], $filename)) return false;
 		
 		if(file_exists($path .'/'. $filename)) @unlink($path . $filename);
 		if(!move_uploaded_file($source['tmp_name'], $path . $filename )) return false;
@@ -450,8 +450,18 @@ class layoutAdminController extends layout
 	 */
 	function procLayoutAdminUserImageDelete()
 	{
-		$filename = Context::get('filename');
 		$layout_srl = Context::get('layout_srl');
+		if (!$layout_srl)
+		{
+			return new BaseObject(-1, 'msg_invalid_request');
+		}
+
+		$filename = Context::get('filename');
+		if (preg_match('!(\.\.|[/\\\\])!', $filename))
+		{
+			return new BaseObject(-1, 'msg_invalid_request');
+		}
+
 		$this->removeUserLayoutImage($layout_srl,$filename);
 		$this->setMessage('success_deleted');
 		$this->setRedirectUrl(Context::get('error_return_url'));

@@ -189,8 +189,21 @@ class documentItem extends BaseObject
 		$this->grant_cache = true;
 	}
 
-	function isAccessible()
+	function isAccessible($strict = false)
 	{
+		if($strict)
+		{
+			if(!$this->isExists()) return false;
+			$oModuleModel = getModel('module');
+			$module_info = $oModuleModel->getModuleInfoByModuleSrl($this->get('module_srl'));
+			if(!$module_info || !$module_info->module_srl) return false;
+			$grant = $oModuleModel->getGrant($module_info, Context::get('logged_info'));
+			if(empty($grant->access) || (isset($grant->view) && !$grant->view && !$this->isGranted())) return false;
+			if($module_info->module === 'board' && isset($module_info->consultation) && $module_info->consultation === 'Y' &&
+				!$this->isNotice() && empty($grant->manager) && empty($grant->consultation_read) && !$this->isGranted()) return false;
+			if(in_array($this->get('status'), array('TEMP', 'PRIVATE'), true) && !$this->isGranted()) return false;
+			if(!$this->isSecret() || $this->isGranted()) return true;
+		}
 		return $_SESSION['accessible'][$this->document_srl]==true?true:false;
 	}
 
@@ -380,7 +393,7 @@ class documentItem extends BaseObject
 		if($cut_size) $title = cut_str($this->get('title'), $cut_size, $tail);
 		else $title = $this->get('title');
 
-		return $title;
+		return escape($title, false);
 	}
 
 	function getTitle($cut_size = 0, $tail='...')
@@ -932,8 +945,16 @@ class documentItem extends BaseObject
 				$target_src = htmlspecialchars_decode($target_src);
 
 				$tmp_file = _XE_PATH_ . 'files/cache/tmp/' . $random->createSecureSalt(32, 'hex');
+				if (!FileHandler::isDir(_XE_PATH_ . 'files/cache/tmp/'))
+				{
+					FileHandler::makeDir(_XE_PATH_ . 'files/cache/tmp/');
+				}
+				if (!FileHandler::exists(_XE_PATH_ . 'files/cache/tmp/.htaccess'))
+				{
+					FileHandler::protectDir(_XE_PATH_ . 'files/cache/tmp');
+				}
 				FileHandler::getRemoteFile($target_src, $tmp_file);
-				if(!file_exists($tmp_file)) continue;
+				if(!FileHandler::exists($tmp_file)) continue;
 
 				$imageinfo = getimagesize($tmp_file);
 				list($_w, $_h) = $imageinfo;

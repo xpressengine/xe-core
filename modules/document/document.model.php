@@ -570,7 +570,7 @@ class documentModel extends document
 			$oDocumentModel = getModel('document');
 			$oDocument = $oDocumentModel->getDocument($document_srl);	//before setting document recycle
 
-			if($oDocument->isExists())
+			if($oDocument->isExists() && filter_var($oDocument->getIpAddress(), FILTER_VALIDATE_IP))
 			{
 				// Find a post equivalent to ip address
 				$url = getUrl('','module','admin','act','dispDocumentAdminList','search_target','ipaddress','search_keyword',$oDocument->getIpAddress());
@@ -1223,8 +1223,8 @@ class documentModel extends document
 		if($point != -1) $point = 1;
 
 		$oDocumentModel = getModel('document');
-		$columnList = array('document_srl', 'module_srl');
-		$oDocument = $oDocumentModel->getDocument($document_srl, false, false, $columnList);
+		$oDocument = $oDocumentModel->getDocument($document_srl, false, false);
+		if(!$oDocument->isExists() || !$oDocument->isAccessible(true)) return new BaseObject(-1, 'msg_not_permitted');
 		$module_srl = $oDocument->get('module_srl');
 		if(!$module_srl) return new BaseObject(-1, 'msg_invalid_request');
 

@@ -19,35 +19,62 @@ class pageAdminController extends page
 	 */
 	function procPageAdminInsert()
 	{
+		return $this->savePage(false);
+	}
+
+	/** Insert and update have different authorization and immutable fields. */
+	protected function savePage($update)
+	{
 		// Create model/controller object of the module module
 		$oModuleController = getController('module');
 		$oModuleModel = getModel('module');
 		// Set board module
 		$args = Context::getRequestVars();
+		$logged_info = Context::get('logged_info');
+		if(!Context::get('is_logged') || empty($logged_info->member_srl)) return new BaseObject(-1, 'msg_not_permitted');
+		if($update)
+		{
+			if(!isset($args->module_srl) || !is_scalar($args->module_srl) || !preg_match('/^[1-9][0-9]*$/D', (string)$args->module_srl)) return new BaseObject(-1, 'msg_invalid_request');
+			$module_info = $oModuleModel->getModuleInfoByModuleSrl($args->module_srl);
+			if(!$module_info || $module_info->module !== 'page') return new BaseObject(-1, 'msg_invalid_request');
+			if(!empty($this->origin_module_info->module_srl) && (string)$this->origin_module_info->module_srl !== (string)$module_info->module_srl) return new BaseObject(-1, 'msg_invalid_request');
+			$grant = $oModuleModel->getGrant($module_info, $logged_info);
+			if(empty($grant->access) || empty($grant->manager)) return new BaseObject(-1, 'msg_not_permitted');
+			$args->page_type = $module_info->page_type;
+		}
+		else
+		{
+			if(!empty($args->module_srl)) return new BaseObject(-1, 'msg_invalid_request');
+			$site_info = Context::get('site_module_info');
+			$site_srl = isset($site_info->site_srl) ? $site_info->site_srl : 0;
+			if($logged_info->is_admin !== 'Y')
+			{
+				if(!$oModuleModel->isSiteAdmin($logged_info, $site_srl)) return new BaseObject(-1, 'msg_not_permitted');
+				$args->site_srl = $site_srl;
+			}
+			unset($args->module_srl);
+		}
+		if(empty($args->page_type)) $args->page_type = 'WIDGET';
+		if(!in_array($args->page_type, array('WIDGET', 'ARTICLE', 'OUTSIDE'), true)) return new BaseObject(-1, 'msg_invalid_request');
+		// Extra-variable storage trims field names. Only accept the names checked here.
+		foreach($args as $key => $val)
+		{
+			if(trim($key) !== (string)$key) return new BaseObject(-1, 'msg_invalid_request');
+		}
 		$args->module = 'page';
 		$args->mid = $args->page_name;	//because if mid is empty in context, set start page mid
-		$args->path = (!$args->path) ? '' : $args->path;
-		$args->mpath = (!$args->mpath) ? '' : $args->mpath;
+		$args->path = isset($args->path) ? $args->path : '';
+		$args->mpath = isset($args->mpath) ? $args->mpath : '';
 		unset($args->page_name);
 
 		if($args->use_mobile != 'Y') $args->use_mobile = '';
-		// Check if an original module exists by using module_srl
-		if($args->module_srl)
+		if($update)
 		{
-			$columnList = array('module_srl');
-			$module_info = $oModuleModel->getModuleInfoByModuleSrl($args->module_srl, $columnList);
-			if($module_info->module_srl != $args->module_srl)
+			foreach($args as $key=>$val)
 			{
-				unset($args->module_srl);
+				if(!in_array($key, array('module', 'module_srl', 'site_srl', 'page_type'), true)) $module_info->{$key} = $val;
 			}
-			else
-			{
-				foreach($args as $key=>$val)
-				{
-					$module_info->{$key} = $val;
-				}
-				$args = $module_info;
-			}
+			$args = $module_info;
 		}
 
 		switch ($args->page_type)
@@ -69,13 +96,27 @@ class pageAdminController extends page
 				}
 			case 'OUTSIDE' :
 				{
+					if (!self::_isAllowedExternalPath($args->path))
+					{
+						$this->setError(-1);
+						$this->setMessage('msg_invalid_opage_pc_path');
+						$this->setRedirectUrl(Context::get('success_return_url'));
+						return;
+					}
+					if (!self::_isAllowedExternalPath($args->mpath))
+					{
+						$this->setError(-1);
+						$this->setMessage('msg_invalid_opage_mobile_path');
+						$this->setRedirectUrl(Context::get('success_return_url'));
+						return;
+					}
 					unset($args->skin);
 					unset($args->mskin);
 					break;
 				}
 		}
 		// Insert/update depending on module_srl
-		if(!$args->module_srl)
+		if(!$update)
 		{
 			$output = $oModuleController->insertModule($args);
 			$msg_code = 'success_registed';
@@ -87,6 +128,14 @@ class pageAdminController extends page
 		}
 
 		if(!$output->toBool()) return $output;
+		if($update && $args->page_type === 'OUTSIDE')
+		{
+			$pattern = FileHandler::getRealPath(sprintf('./files/cache/opage/%d.*.php', $args->module_srl));
+			foreach((array)glob($pattern) as $cache_file)
+			{
+				if($cache_file) FileHandler::removeFile($cache_file);
+			}
+		}
 
 		$this->add("page", Context::get('page'));
 		$this->add('module_srl',$output->get('module_srl'));
@@ -101,7 +150,7 @@ class pageAdminController extends page
 	 */
 	function procPageAdminUpdate()
 	{
-		$this->procPageAdminInsert();
+		return $this->savePage(true);
 	}
 
 	function putDocumentsInPageToArray($target, &$array)
@@ -354,6 +403,11 @@ class pageAdminController extends page
 
 		// 성공 메세지 등록
 		$this->setMessage($msg_code);
+	}
+
+	protected static function _isAllowedExternalPath($path)
+	{
+		return self::resolveExternalPath($path) !== false;
 	}
 }
 /* End of file page.admin.controller.php */

@@ -85,7 +85,7 @@ class memberController extends member
 		{
 			$returnUrl = $config->after_login_url;
 		}
-		return $this->setRedirectUrl($returnUrl, $output);
+		return $this->setRedirectUrl($returnUrl, $output, !empty($config->after_login_url));
 	}
 
 	/**
@@ -95,6 +95,8 @@ class memberController extends member
 	 */
 	function procMemberLogout()
 	{
+		// Internal calls (e.g. account removal) retain their own authorization.
+		if(Context::get('act') === 'procMemberLogout' && !Security::checkLogoutRequest()) return new BaseObject(-1, 'msg_invalid_request');
 		// Call a trigger before log-out (before)
 		$logged_info = Context::get('logged_info');
 		$trigger_output = ModuleHandler::triggerCall('member.doLogout', 'before', $logged_info);
@@ -236,7 +238,7 @@ class memberController extends member
 
 		$oDocumentModel = getModel('document');
 		$oDocument = $oDocumentModel->getDocument($document_srl);
-		if ($oDocument->get('member_srl') != $logged_info->member_srl)
+		if (empty($logged_info->member_srl) || abs((int)$oDocument->get('member_srl')) != $logged_info->member_srl)
 		{
 			return new BaseObject(-1,'msg_invalid_request');
 		}
@@ -248,7 +250,7 @@ class memberController extends member
 		}
 
 		$oDocumentController = getController('document');
-		$oDocumentController->deleteDocument($document_srl);
+		return $oDocumentController->deleteDocument($document_srl);
 	}
 
 	/**
@@ -461,14 +463,14 @@ class memberController extends member
 			}
 			else if($_COOKIE['XE_REDIRECT_URL'])
 			{
-				$returnUrl = $_COOKIE['XE_REDIRECT_URL'];
+				$returnUrl = Security::getSafeRedirectURL($_COOKIE['XE_REDIRECT_URL']);
 				setcookie("XE_REDIRECT_URL", '', 1);
 			}
 		}
 
 		$this->_clearMemberCache($args->member_srl, $site_module_info->site_srl);
 
-		$this->setRedirectUrl($returnUrl);
+		$this->setRedirectUrl($returnUrl, NULL, !empty($config->redirect_url));
 	}
 
 	function procMemberModifyInfoBefore()
@@ -2004,6 +2006,14 @@ class memberController extends member
 			}
 		}
 
+		// Prevent session fixation by issuing a new session ID before storing login information.
+		// SSO requires the same session ID across domains, so these features cannot be used together.
+		$db_info = Context::getDBInfo();
+		if($db_info->use_sso != 'Y' && (!isset($db_info->use_session_regenerate) || $db_info->use_session_regenerate != 'N'))
+		{
+			session_regenerate_id(true);
+		}
+
 		$this->setSessionInfo();
 
 		return $output;
@@ -2800,6 +2810,7 @@ class memberController extends member
 		if(!Context::get('is_logged')) return new BaseObject();
 
 		$logged_info = Context::get('logged_info');
+		if($logged_info->is_admin !== 'Y') return new BaseObject();
 		$document_srl = Context::get('target_srl');
 
 		$oDocumentModel = getModel('document');
@@ -2808,8 +2819,7 @@ class memberController extends member
 		$member_srl = $oDocument->get('member_srl');
 		$module_srl = $oDocument->get('module_srl');
 
-		if(!$member_srl) return new BaseObject();
-		if($oDocumentModel->grant->manager != 1 || $member_srl==$logged_info->member_srl) return new BaseObject();
+		if(!$this->canManageSpammer($member_srl)) return new BaseObject();
 
 		$oDocumentController = getController('document');
 		$url = getUrl('','module','member','act','dispMemberSpammer','member_srl',$member_srl,'module_srl',$module_srl);
@@ -2830,6 +2840,7 @@ class memberController extends member
 		if(!Context::get('is_logged')) return new BaseObject();
 
 		$logged_info = Context::get('logged_info');
+		if($logged_info->is_admin !== 'Y') return new BaseObject();
 		$comment_srl = Context::get('target_srl');
 
 		$oCommentModel = getModel('comment');
@@ -2838,8 +2849,7 @@ class memberController extends member
 		$module_srl = $oComment->get('module_srl');
 		$member_srl = $oComment->get('member_srl');
 
-		if(!$member_srl) return new BaseObject();
-		if($oCommentModel->grant->manager != 1 || $member_srl==$logged_info->member_srl) return new BaseObject();
+		if(!$this->canManageSpammer($member_srl)) return new BaseObject();
 
 		$oCommentController = getController('comment');
 		$url = getUrl('','module','member','act','dispMemberSpammer','member_srl',$member_srl,'module_srl',$module_srl);
@@ -2866,13 +2876,7 @@ class memberController extends member
 		if($proc_type == "delete")
 			$isMoveToTrash = false;
 
-		// check grant
-		$oModuleModel = getModel('module');
-		$columnList = array('module_srl', 'module');
-		$module_info = $oModuleModel->getModuleInfoByModuleSrl($module_srl, $columnList);
-		$grant = $oModuleModel->getGrant($module_info, $logged_info);
-
-		if(!$grant->manager) return new BaseObject(-1,'msg_not_permitted');
+		if(!$this->canManageSpammer($member_srl)) return new BaseObject(-1,'msg_not_permitted');
 
 		$proc_msg = "";
 

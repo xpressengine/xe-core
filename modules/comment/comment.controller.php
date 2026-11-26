@@ -186,6 +186,7 @@ class commentController extends comment
 	 * Enter comments
 	 * @param object $obj
 	 * @param bool $manual_inserted
+	 * @param bool $anonymous Optional trailing argument, kept out of the signature for subclass compatibility.
 	 * @return object
 	 */
 	function insertComment($obj, $manual_inserted = FALSE)
@@ -240,6 +241,53 @@ class commentController extends comment
 		}
 		$obj->__isupdate = FALSE;
 
+		// Sanitize variables
+		$obj->comment_srl = intval($obj->comment_srl);
+		$obj->module_srl = intval($obj->module_srl);
+		$obj->document_srl = intval($obj->document_srl);
+		$obj->parent_srl = intval($obj->parent_srl);
+
+		if($obj->comment_srl && !$manual_inserted && !checkUserSequence($obj->comment_srl))
+		{
+			return new BaseObject(-1, 'msg_not_permitted');
+		}
+
+		// Only managers can customize dates.
+		$grant = Context::get('grant');
+		if(!$grant->manager)
+		{
+			unset($obj->regdate);
+			unset($obj->last_update);
+		}
+
+		// Add the current user's info, unless it is a guest post.
+		$anonymous = func_num_args() > 2 ? func_get_arg(2) === true
+			: (!$manual_inserted && getModel('member')->isAnonymousBoard($obj->module_srl));
+		$logged_info = Context::get('logged_info');
+		if($anonymous)
+		{
+			getModel('member')->anonymizeAuthor($obj, isset($logged_info->member_srl) ? $logged_info->member_srl : 0);
+		}
+		elseif($logged_info->member_srl && !$manual_inserted)
+		{
+			$obj->member_srl = $logged_info->member_srl;
+			$obj->user_id = htmlspecialchars_decode($logged_info->user_id);
+			$obj->user_name = htmlspecialchars_decode($logged_info->user_name);
+			$obj->nick_name = htmlspecialchars_decode($logged_info->nick_name);
+			$obj->email_address = $logged_info->email_address;
+			$obj->homepage = $logged_info->homepage;
+		}
+		elseif(!$logged_info->member_srl && !$manual_inserted)
+		{
+			unset($obj->member_srl);
+			unset($obj->user_id);
+		}
+		if(!$manual_inserted)
+		{
+			$obj->voted_count = $obj->blamed_count = $obj->uploaded_count = 0;
+			$obj->ipaddress = $_SERVER['REMOTE_ADDR'];
+		}
+
 		// call a trigger (before)
 		$output = ModuleHandler::triggerCall('comment.insertComment', 'before', $obj);
 		if(!$output->toBool())
@@ -276,29 +324,6 @@ class commentController extends comment
 			{
 				return new BaseObject(-1, 'msg_invalid_request');
 			}
-
-			if($obj->homepage)
-			{
-				$obj->homepage = escape($obj->homepage, false);
-				if(!preg_match('/^[a-z]+:\/\//i',$obj->homepage))
-				{
-					$obj->homepage = 'http://'.$obj->homepage;
-				}
-			}
-
-			// input the member's information if logged-in
-			if(Context::get('is_logged'))
-			{
-				$logged_info = Context::get('logged_info');
-				$obj->member_srl = $logged_info->member_srl;
-
-				// user_id, user_name and nick_name already encoded
-				$obj->user_id = htmlspecialchars_decode($logged_info->user_id);
-				$obj->user_name = htmlspecialchars_decode($logged_info->user_name);
-				$obj->nick_name = htmlspecialchars_decode($logged_info->nick_name);
-				$obj->email_address = $logged_info->email_address;
-				$obj->homepage = $logged_info->homepage;
-			}
 		}
 
 		// error display if neither of log-in info and user name exist.
@@ -307,13 +332,24 @@ class commentController extends comment
 			return new BaseObject(-1, 'msg_invalid_request');
 		}
 
+		// Clean up the homepage link, if any
+		if($obj->homepage)
+		{
+			$obj->homepage = escape($obj->homepage);
+			if(!preg_match('/^[a-z]+:\/\//i',$obj->homepage))
+			{
+				$obj->homepage = 'http://'.$obj->homepage;
+			}
+		}
+
 		if(!$obj->comment_srl)
 		{
 			$obj->comment_srl = getNextSequence();
 		}
-		elseif(!$is_admin && !$manual_inserted && !checkUserSequence($obj->comment_srl)) 
+		if(!$manual_inserted)
 		{
-			return new BaseObject(-1, 'msg_not_permitted');
+			$oFileModel = getModel('file');
+			$obj->uploaded_count = $oFileModel->getFilesCount($obj->comment_srl);
 		}
 
 		// determine the order
@@ -331,23 +367,18 @@ class commentController extends comment
 			$obj->content = nl2br($obj->content);
 		}
 
-		if(!$obj->regdate)
-		{
-			$obj->regdate = date("YmdHis");
-		}
-
 		// remove iframe and script if not a top administrator on the session.
 		if($logged_info->is_admin != 'Y')
 		{
 			$obj->content = removeHackTag($obj->content);
 		}
 
-		if(!$obj->notify_message)
+		if(isset($obj->notify_message) && $obj->notify_message !== 'Y')
 		{
 			$obj->notify_message = 'N';
 		}
 
-		if(!$obj->is_secret)
+		if(isset($obj->is_secret) && $obj->is_secret !== 'Y')
 		{
 			$obj->is_secret = 'N';
 		}
@@ -471,7 +502,7 @@ class commentController extends comment
 		// commit
 		$oDB->commit();
 
-		if(!$manual_inserted)
+		if(!$manual_inserted && !$anonymous)
 		{
 			// send a message if notify_message option in enabled in the original article
 			$oDocument->notify(Context::getLang('comment'), $obj->content);
@@ -642,6 +673,7 @@ class commentController extends comment
 	 * @param object $obj
 	 * @param bool $is_admin
 	 * @param bool $manual_updated
+	 * @param bool $anonymous Optional trailing argument, kept out of the signature for subclass compatibility.
 	 * @return object
 	 */
 	function updateComment($obj, $is_admin = FALSE, $manual_updated = FALSE)
@@ -658,31 +690,42 @@ class commentController extends comment
 
 		$obj->__isupdate = TRUE;
 
-		// call a trigger (before)
-		$output = ModuleHandler::triggerCall('comment.updateComment', 'before', $obj);
-		if(!$output->toBool())
-		{
-			return $output;
-		}
-
 		// create a comment model object
 		$oCommentModel = getModel('comment');
 
-		// get the original data
+		// Preserve original author info.
 		$source_obj = $oCommentModel->getComment($obj->comment_srl);
-		if(!$source_obj->getMemberSrl())
+		if(!$is_admin && !$source_obj->isGranted())
+		{
+			return new BaseObject(-1, 'msg_not_permitted');
+		}
+		$anonymous = func_num_args() > 3 ? func_get_arg(3) === true
+			: (!$manual_updated && getModel('member')->isAnonymousBoard($source_obj->get('module_srl')));
+		if($source_obj->get('member_srl'))
 		{
 			$obj->member_srl = $source_obj->get('member_srl');
+			$obj->user_id = $source_obj->get('user_id');
 			$obj->user_name = $source_obj->get('user_name');
 			$obj->nick_name = $source_obj->get('nick_name');
 			$obj->email_address = $source_obj->get('email_address');
 			$obj->homepage = $source_obj->get('homepage');
 		}
-
-		// check if permission is granted
-		if(!$is_admin && !$source_obj->isGranted())
+		else
 		{
-			return new BaseObject(-1, 'msg_not_permitted');
+			unset($obj->member_srl);
+			unset($obj->user_id);
+		}
+
+		if($anonymous)
+		{
+			getModel('member')->anonymizeStoredAuthor($obj, $source_obj);
+		}
+
+		// call a trigger (before)
+		$output = ModuleHandler::triggerCall('comment.updateComment', 'before', $obj);
+		if(!$output->toBool())
+		{
+			return $output;
 		}
 
 		if($obj->password)
@@ -697,30 +740,6 @@ class commentController extends comment
 			{
 				$obj->homepage = 'http://'.$obj->homepage;
 			}
-		}
-
-		// set modifier's information if logged-in and posting author and modifier are matched.
-		if(Context::get('is_logged'))
-		{
-			$logged_info = Context::get('logged_info');
-			if($source_obj->member_srl == $logged_info->member_srl)
-			{
-				$obj->member_srl = $logged_info->member_srl;
-				$obj->user_name = $logged_info->user_name;
-				$obj->nick_name = $logged_info->nick_name;
-				$obj->email_address = $logged_info->email_address;
-				$obj->homepage = $logged_info->homepage;
-			}
-		}
-
-		// if nick_name of the logged-in author doesn't exist
-		if($source_obj->get('member_srl') && !$obj->nick_name)
-		{
-			$obj->member_srl = $source_obj->get('member_srl');
-			$obj->user_name = $source_obj->get('user_name');
-			$obj->nick_name = $source_obj->get('nick_name');
-			$obj->email_address = $source_obj->get('email_address');
-			$obj->homepage = $source_obj->get('homepage');
 		}
 
 		if(!$obj->content)
@@ -741,6 +760,7 @@ class commentController extends comment
 		}
 
 		// remove iframe and script if not a top administrator on the session
+		$logged_info = Context::get('logged_info');
 		if($logged_info->is_admin != 'Y')
 		{
 			$obj->content = removeHackTag($obj->content);

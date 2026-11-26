@@ -5,6 +5,29 @@
  */
 class UploadFileFilter
 {
+	/** Sanitize every extension before retaining a client-supplied filename. */
+	public static function sanitizeFilename($filename)
+	{
+		$filename = basename(str_replace('\\', '/', (string)$filename));
+		$filename = preg_replace('/[\x00-\x1f\x7f:]/', '', $filename);
+		$parts = explode('.', trim($filename, " .\t\r\n"));
+		$name = array_shift($parts);
+		if($name === '') $name = 'upload';
+		$last = count($parts) - 1;
+		foreach($parts as $index => $part)
+		{
+			$part = trim($part);
+			if($part === '') continue;
+			if(preg_match('/^(?:ph(?:p[0-9]*|ps|t(?:ml)?|ar)?|p?html?|cgi|pl|exe|com|bat|cmd|msi|scr|(?:a|j)spx?|inc|shtml|htaccess|htpasswd)$/iD', $part))
+			{
+				if($index === $last) $name .= '.' . $part . '-x';
+				continue;
+			}
+			$name .= '.' . $part;
+		}
+		return $name;
+	}
+
 	/**
 	 * Generic checker
 	 *
@@ -36,7 +59,7 @@ class UploadFileFilter
 		$is_xml = preg_match('/<(?:\?xml|svg)\b/i', $first4kb);
 
 		// Check SVG files.
-		if (($ext === 'svg' || $is_xml) && !self::_checkSVG($fp, 0, $filesize))
+		if (($ext === 'svg' || $is_xml) && !self::_checkSVG($fp, 0, $filesize, $ext))
 		{
 			fclose($fp);
 			return false;
@@ -82,11 +105,12 @@ class UploadFileFilter
 	 * @param resource $fp
 	 * @param int $from
 	 * @param int $to
+	 * @param string $ext
 	 * @return bool
 	 */
-	protected static function _checkSVG($fp, $from, $to)
+	protected static function _checkSVG($fp, $from, $to, $ext)
 	{
-		if (self::_matchStream('/<script|<handler\b|xlink:href\s*=\s*"(?!data:)/i', $fp, $from, $to))
+		if (self::_matchStream('/(?:<|&lt;|:)(?:script|iframe|foreignObject|object|embed|handler)|javascript:|(?:\s|:)href\s*=\s*"(?!data:)/i', $fp, $from, $to))
 		{
 			return false;
 		}

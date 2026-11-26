@@ -32,6 +32,17 @@ class pageMobile extends pageView
 		// Variables used in the template Context:: set()
 		if($this->module_srl) Context::set('module_srl',$this->module_srl);
 
+		// Firt line of defense against RVE-2022-2.
+		foreach (Context::getRequestVars() as $key => $val)
+		{
+			if (preg_match('/[\{\}\(\)<>\$\'"]/', $key) || preg_match('/[\{\}\(\)<>\$\'"]/', $val))
+			{
+				$this->setError(-1);
+				$this->setMessage('msg_invalid_request');
+				return;
+			}
+		}
+
 		$page_type_name = strtolower($this->module_info->page_type);
 		$method = '_get' . ucfirst($page_type_name) . 'Content';
 		if (method_exists($this, $method)) $page_content = $this->{$method}();
@@ -123,18 +134,6 @@ class pageMobile extends pageView
 		$page_content = $oTemplate->compile($templatePath, 'mobile');
 
 		return $page_content;
-	}
-
-	function _getOutsideContent()
-	{
-		// check if it is http or internal file
-		if($this->path)
-		{
-			if(preg_match("/^([a-z]+):\/\//i",$this->path)) $content = $this->getHtmlPage($this->path, $this->interval, $this->cache_file);
-			else $content = $this->executeFile($this->path, $this->interval, $this->cache_file);
-		}
-
-		return $content;
 	}
 }
 /* End of file page.mobile.php */
