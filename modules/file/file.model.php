@@ -126,7 +126,9 @@ class fileModel extends file
 	{
 		$args = new stdClass();
 		$args->upload_target_srl = $upload_target_srl;
-		$output = executeQuery('file.getFilesCount', $args);
+		// Insert triggers must see files already staged in the same transaction.
+		$db = DB::getInstance();
+		$output = $db->executeQuery('file.getFilesCount', $args, NULL, $db->transaction_started ? 'master' : NULL);
 		return (int)$output->data->count;
 	}
 

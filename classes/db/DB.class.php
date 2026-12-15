@@ -133,6 +133,28 @@ class DB
 	 * @var unknown
 	 */
 	private $transactionNestedLevel = 0;
+	private $transactionEndCallbacks = array();
+
+	/**
+	 * Wait for the outer transaction, including when a savepoint is rolled back.
+	 * Callbacks must reconcile against the resulting state on the primary.
+	 */
+	function onTransactionEnd($callback)
+	{
+		if(!$this->transaction_started) return FALSE;
+		$this->transactionEndCallbacks[] = $callback;
+		return TRUE;
+	}
+
+	private function notifyTransactionEnd($committed)
+	{
+		$callbacks = $this->transactionEndCallbacks;
+		$this->transactionEndCallbacks = array();
+		foreach($callbacks as $callback)
+		{
+			call_user_func($callback, $committed);
+		}
+	}
 
 	/**
 	 * returns instance of certain db type
@@ -606,6 +628,9 @@ class DB
 	{
 		global $lang;
 		
+		// A locking read must use the same connection as the transaction.
+		$for_update = ($type === 'master_for_update');
+		if($for_update) $type = 'master';
 		if(!in_array($type, array('master','slave'))) $type = 'slave';
 
 		if(!file_exists($cache_file))
@@ -642,6 +667,10 @@ class DB
 				$output = $this->_executeDeleteAct($output);
 				break;
 			case 'select' :
+				if($for_update && $this->transaction_started)
+				{
+					$output->add('for_update', TRUE);
+				}
 				$arg_columns = is_array($arg_columns) ? $arg_columns : array();
 				$output->setColumnList($arg_columns);
 				$connection = $this->_getConnection($type);
@@ -1135,6 +1164,7 @@ class DB
 			if(!$this->transactionNestedLevel)
 			{
 				$this->transaction_started = FALSE;
+				$this->notifyTransactionEnd(FALSE);
 			}
 		}
 	}
@@ -1164,6 +1194,7 @@ class DB
 		{
 			$this->transaction_started = FALSE;
 			$this->transactionNestedLevel = 0;
+			$this->notifyTransactionEnd(TRUE);
 		}
 		else
 		{

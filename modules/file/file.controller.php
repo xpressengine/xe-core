@@ -6,6 +6,17 @@
  */
 class fileController extends file
 {
+	// The original is still needed if a later document trigger rejects the move.
+	private $transferDeletes = array();
+
+	function deleteTransferredFiles($srls, $transfer)
+	{
+		foreach($srls as $srl) $this->transferDeletes[$srl] = $transfer;
+		$result = $this->deleteFile($srls);
+		foreach($srls as $srl) unset($this->transferDeletes[$srl]);
+		return $result;
+	}
+
 	/**
 	 * Initialization
 	 * @return void
@@ -766,11 +777,14 @@ class fileController extends file
 		// Move the file
 		if($manual_insert)
 		{
-			@copy($file_info['tmp_name'], $filename);
-			if(!file_exists($filename))
+			require_once _XE_PATH_ . 'modules/file/file.transfer.php';
+			if(!XEAttachmentTransfer::copyAttachment($file_info['tmp_name'], $filename))
 			{
-				$filename = $path.$random->createSecureSalt(32, 'hex').'.'.$ext;
-				@copy($file_info['tmp_name'], $filename);
+				$filename = $path.$random->createSecureSalt(32, 'hex').(isset($ext) ? '.'.$ext : '');
+				if(!XEAttachmentTransfer::copyAttachment($file_info['tmp_name'], $filename))
+				{
+					return new BaseObject(-1, 'msg_file_upload_error');
+				}
 			}
 		}
 		else
@@ -798,8 +812,12 @@ class fileController extends file
 		$args->member_srl = $member_srl;
 		$args->sid = $random->createSecureSalt(32, 'hex');
 
+		$transfer = $manual_insert && isset($file_info['transfer']) && $file_info['transfer'] instanceof XEAttachmentTransfer
+			? $file_info['transfer'] : NULL;
+		if($transfer) $transfer->created($args->file_srl, $filename);
 		$output = executeQuery('file.insertFile', $args);
 		if(!$output->toBool()) return $output;
+		if($transfer) $transfer->remember('file.deleteFile', $args);
 		// Call a trigger (after)
 		$trigger_output = ModuleHandler::triggerCall('file.insertFile', 'after', $args);
 		if(!$trigger_output->toBool()) return $trigger_output;
@@ -863,9 +881,13 @@ class fileController extends file
 
 			$args = new stdClass();
 			$args->file_srl = $srl;
-			$output = executeQuery('file.getFile', $args);
+			$output = DB::getInstance()->executeQuery('file.getFile', $args, NULL, isset($this->transferDeletes[$srl]) ? 'master' : NULL);
+			if(isset($this->transferDeletes[$srl]) && (!$output->toBool() || !$output->data))
+			{
+				return new BaseObject(-1, 'msg_file_not_found');
+			}
 
-			if(!$output->toBool() || !$output->data) 
+			if(!$output->toBool() || !$output->data)
 			{
 				continue;
 			}
@@ -881,6 +903,7 @@ class fileController extends file
 			$uploaded_filename = $output->data->uploaded_filename;
 
 			// Call a trigger (before)
+			if(isset($this->transferDeletes[$srl])) $original_file = clone $output->data;
 			$trigger_obj = $output->data;
 			$output = ModuleHandler::triggerCall('file.deleteFile', 'before', $trigger_obj);
 			if(!$output->toBool()) return $output;
@@ -888,13 +911,20 @@ class fileController extends file
 			// Remove from the DB
 			$output = executeQuery('file.deleteFile', $args);
 			if(!$output->toBool()) return $output;
+			if(isset($this->transferDeletes[$srl])) $this->transferDeletes[$srl]->rememberDeletedFile($original_file);
 
 			// Call a trigger (after)
 			$trigger_output = ModuleHandler::triggerCall('file.deleteFile', 'after', $trigger_obj);
 			if(!$trigger_output->toBool()) return $trigger_output;
 
-			// If successfully deleted, remove the file
-			FileHandler::removeFile($uploaded_filename);
+			if(isset($this->transferDeletes[$srl]))
+			{
+				$this->transferDeletes[$srl]->retired($srl, $uploaded_filename);
+			}
+			else
+			{
+				FileHandler::removeFile($uploaded_filename);
+			}
 		}
 
 		$oDocumentController->updateUploaedCount($documentSrlList);

@@ -635,6 +635,11 @@ class DBMysql extends DB
 			{
 				return;
 			}
+			// Current read for non-paginated XML queries, including nested transactions.
+			if(!empty($queryObject->variables['for_update']) && ($this instanceof DBMysql_innodb || $this instanceof DBMysqli_innodb))
+			{
+				$query .= ' FOR UPDATE';
+			}
 			$query .= (__DEBUG_QUERY__ & 1 && $queryObject->queryID) ? sprintf(' ' . $this->comment_syntax, $queryObject->queryID) : '';
 
 			$result = $this->_query($query, $connection);

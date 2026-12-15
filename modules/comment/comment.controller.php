@@ -375,12 +375,13 @@ class commentController extends comment
 			// get information of the parent comment posting
 			$parent_args = new stdClass();
 			$parent_args->comment_srl = $obj->parent_srl;
-			$parent_output = executeQuery('comment.getCommentListItem', $parent_args);
+			$parent_output = $oDB->executeQuery('comment.getCommentListItem', $parent_args, NULL, 'master_for_update');
 
 			// return if no parent comment exists
 			if(!$parent_output->toBool() || !$parent_output->data)
 			{
-				return;
+				$oDB->rollback();
+				return new BaseObject(-1, 'msg_invalid_comment');
 			}
 
 			$parent = $parent_output->data;
@@ -401,12 +402,22 @@ class commentController extends comment
 				$p_args->head = $parent->head;
 				$p_args->arrange = $parent->arrange;
 				$p_args->depth = $parent->depth;
-				$output = executeQuery('comment.getCommentParentNextSibling', $p_args);
+				$output = $oDB->executeQuery('comment.getCommentParentNextSibling', $p_args, NULL, 'master_for_update');
+				if(!$output->toBool())
+				{
+					$oDB->rollback();
+					return $output;
+				}
 
 				if($output->data->arrange)
 				{
 					$list_args->arrange = $output->data->arrange;
 					$output = executeQuery('comment.updateCommentListArrange', $list_args);
+					if(!$output->toBool())
+					{
+						$oDB->rollback();
+						return $output;
+					}
 				}
 				else
 				{
