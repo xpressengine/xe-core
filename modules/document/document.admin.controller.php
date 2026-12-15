@@ -292,6 +292,8 @@ class documentAdminController extends document
 			$obj->document_srl = getNextSequence();
 			$obj->category_srl = $category_srl;
 			$obj->password_is_hashed = true;
+			// Only published replies should update the copied document.
+			unset($obj->last_updater);
 			$obj->comment_count = 0;
 			$obj->trackback_count = 0;
 
@@ -347,7 +349,6 @@ class documentAdminController extends document
 				if(count($comments) > 0)
 				{
 					$oCommentController = getController('comment');
-					$success_count = 0;
 					$p_comment_srl = array();
 					foreach($comments as $comment_obj)
 					{
@@ -380,9 +381,7 @@ class documentAdminController extends document
 							$oDB->rollback();
 							return $output;
 						}
-						$success_count++;
 					}
-					$oDocumentController->updateCommentCount($obj->document_srl, $success_count, $comment_obj->nick_name, true);
 				}
 			}
 
