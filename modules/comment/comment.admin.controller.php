@@ -27,21 +27,67 @@ class commentAdminController extends comment
 	 */
 	function procCommentAdminChangePublishedStatusChecked()
 	{
-		// Error display if none is selected
-		$cart = Context::get('cart');
-		if(!is_array($cart))
-		{
-			$comment_srl_list = explode('|@|', $cart);
-		}
-		else
-		{
-			$comment_srl_list = $cart;
-		}
-
-		$this->procCommentAdminChangeStatus();
+		$output = $this->procCommentAdminChangeStatus();
+		if($output && !$output->toBool()) return $output;
 
 		$returnUrl = Context::get('success_return_url') ? Context::get('success_return_url') : getNotEncodedUrl('', 'module', 'admin', 'act', 'dispCommentAdminList', 'search_keyword', '');
 		$this->setRedirectUrl($returnUrl);
+	}
+
+	/**
+	 * Serialize a batch in document order. Keep notifications outside the
+	 * write transaction and in the original selection order.
+	 */
+	private function updatePublishedComments($comment_srl_list, $will_publish)
+	{
+		$oDB = DB::getInstance();
+		$args = new stdClass();
+		$args->comment_srls = implode(',', $comment_srl_list);
+		$output = $oDB->executeQuery('comment.getComments', $args, array('comment_srl', 'document_srl'), 'master');
+		if(!$output->toBool()) return $output;
+		$comments = is_object($output->data) ? array($output->data) : $output->data;
+		if(!$comments || count($comments) !== count(array_unique($comment_srl_list)))
+		{
+			return new BaseObject(-1, 'msg_invalid_request');
+		}
+		$documents = array();
+		foreach($comments as $comment) $documents[$comment->document_srl] = NULL;
+		ksort($documents, SORT_NUMERIC);
+
+		$current_read = $this->beginCommentWrite($oDB);
+		foreach($documents as $document_srl => $document)
+		{
+			// Comments remain available for moderation while their document is in trash.
+			$lock = $this->lockCommentDocument($document_srl, TRUE);
+			if(!$lock->toBool())
+			{
+				$oDB->rollback();
+				return $lock;
+			}
+			$documents[$document_srl] = $lock->data;
+		}
+
+		$args = new stdClass();
+		$args->status = $will_publish;
+		$args->comment_srls_list = $comment_srl_list;
+		$output = executeQuery('comment.updatePublishedStatus', $args);
+		if(!$output->toBool())
+		{
+			$oDB->rollback();
+			return $output;
+		}
+		foreach($documents as $document)
+		{
+			if(!$document) continue;
+			$output = $this->refreshCommentCount($document, NULL, FALSE, $current_read);
+			if(!$output->toBool())
+			{
+				$oDB->rollback();
+				return $output;
+			}
+		}
+		$oDB->commit();
+		return $output;
 	}
 
 	/**
@@ -67,20 +113,14 @@ class commentAdminController extends comment
 			$comment_srl_list = $cart;
 		}
 
-		$args = new stdClass();
-		$args->status = $will_publish;
-		$args->comment_srls_list = $comment_srl_list;
-		$output = executeQuery('comment.updatePublishedStatus', $args);
+		$output = $this->updatePublishedComments($comment_srl_list, $will_publish);
 		if(!$output->toBool())
 		{
 			return $output;
 		}
 		else
 		{
-			//update comment count for document
 			$updated_documents_arr = array();
-			// create the controller object of the document
-			$oDocumentController = getController('document');
 			// create the model object of the document
 			$oDocumentModel = getModel('document');
 			// create the comment model object
@@ -102,12 +142,8 @@ class commentAdminController extends comment
 				if(!in_array($document_srl, $updated_documents_arr))
 				{
 					$updated_documents_arr[] = $document_srl;
-					// update the number of comments
-					$comment_count = $oCommentModel->getCommentCount($document_srl);
-					// update comment count of the article posting
-					$output = $oDocumentController->updateCommentCount($document_srl, $comment_count, NULL, FALSE);
-
 					$oDocument = $oDocumentModel->getDocument($document_srl);
+					if(!$oDocument->isExists()) continue;
 					$author_email = $oDocument->variables['email_address'];
 
 					$oModuleModel = getModel("module");

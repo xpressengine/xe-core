@@ -13,6 +13,66 @@ require_once(_XE_PATH_ . 'modules/comment/comment.item.php');
  */
 class comment extends ModuleObject
 {
+	protected static $comment_count_read;
+
+	/**
+	 * Top-level writers take the parent lock before their first consistent
+	 * read. A caller's transaction may already have a REPEATABLE READ snapshot.
+	 */
+	protected function beginCommentWrite($oDB)
+	{
+		$has_outer_transaction = $oDB->transaction_started;
+		$oDB->begin();
+		return $has_outer_transaction;
+	}
+
+	/**
+	 * Acquire the parent before changing any comment or approval row. Deleting
+	 * orphaned comments is still allowed when their document is in the trash.
+	 */
+	protected function lockCommentDocument($document_srl, $allow_missing = FALSE)
+	{
+		if(!(int)$document_srl) return new BaseObject(-1, 'msg_invalid_document');
+		$args = (object) array('document_srl' => (int)$document_srl);
+		$result = DB::getInstance()->executeQuery('document.getDocument', $args, array('document_srl', 'module_srl'), 'master_for_update');
+		if($result->toBool() && !$allow_missing && !$result->data)
+		{
+			return new BaseObject(-1, 'msg_invalid_document');
+		}
+		return $result;
+	}
+
+	/** Read a document's count while the caller holds its parent row lock. */
+	public static function countForLockedDocument($document, $current_read = TRUE)
+	{
+		$model = getModel('comment');
+		$previous = self::$comment_count_read;
+		// Keep the locked row available when an override delegates with one argument.
+		self::$comment_count_read = array('document' => $document, 'current_read' => $current_read);
+		try
+		{
+			$count = $model->getCommentCount($document->document_srl);
+		}
+		catch(Exception $exception)
+		{
+			$error = $exception;
+		}
+		catch(Error $exception)
+		{
+			$error = $exception;
+		}
+		self::$comment_count_read = $previous;
+		if(isset($error)) throw $error;
+		return $count;
+	}
+
+	/** Recount from the primary while holding the parent lock. */
+	protected function refreshCommentCount($document, $last_updater = NULL, $inserted = FALSE, $current_read = TRUE)
+	{
+		$count = self::countForLockedDocument($document, $current_read);
+		if(!isset($count)) return new BaseObject(-1, 'msg_invalid_request');
+		return getController('document')->updateCommentCount($document->document_srl, $count, $last_updater, $inserted);
+	}
 
 	/**
 	 * Implemented if additional tasks are required when installing

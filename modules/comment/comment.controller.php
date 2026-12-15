@@ -354,7 +354,14 @@ class commentController extends comment
 
 		// begin transaction
 		$oDB = DB::getInstance();
-		$oDB->begin();
+		$current_read = $this->beginCommentWrite($oDB);
+
+		$lock = $this->lockCommentDocument($document_srl);
+		if(!$lock->toBool())
+		{
+			$oDB->rollback();
+			return $lock;
+		}
 
 		// Enter a list of comments first
 		$list_args = new stdClass();
@@ -429,6 +436,7 @@ class commentController extends comment
 		$output = executeQuery('comment.insertCommentList', $list_args);
 		if(!$output->toBool())
 		{
+			$oDB->rollback();
 			return $output;
 		}
 
@@ -440,25 +448,14 @@ class commentController extends comment
 			return $output;
 		}
 
-		// creat the comment model object
-		$oCommentModel = getModel('comment');
-
-		// get the number of all comments in the posting
-		$comment_count = $oCommentModel->getCommentCount($document_srl);
-
-		// create the controller object of the document
-		$oDocumentController = getController('document');
-
-		// Update the number of comments in the post
-		if(!$using_validation)
+		// Pending comments do not bump the publication count or document order.
+		if(!$using_validation || $is_admin)
 		{
-			$output = $oDocumentController->updateCommentCount($document_srl, $comment_count, $obj->nick_name, TRUE);
-		}
-		else
-		{
-			if($is_admin)
+			$output = $this->refreshCommentCount($lock->data, $obj->nick_name, TRUE, $current_read);
+			if(!$output->toBool())
 			{
-				$output = $oDocumentController->updateCommentCount($document_srl, $comment_count, $obj->nick_name, TRUE);
+				$oDB->rollback();
+				return $output;
 			}
 		}
 
@@ -490,7 +487,7 @@ class commentController extends comment
 			// send a message if notify_message option in enabled in the original comment
 			if($obj->parent_srl)
 			{
-				$oParent = $oCommentModel->getComment($obj->parent_srl);
+				$oParent = getModel('comment')->getComment($obj->parent_srl);
 				if($oParent->get('member_srl') != $oDocument->get('member_srl'))
 				{
 					$oParent->notify(Context::getLang('comment'), $obj->content);
@@ -859,7 +856,14 @@ class commentController extends comment
 
 		// begin transaction
 		$oDB = DB::getInstance();
-		$oDB->begin();
+		$current_read = $this->beginCommentWrite($oDB);
+
+		$lock = $this->lockCommentDocument($document_srl, TRUE);
+		if(!$lock->toBool())
+		{
+			$oDB->rollback();
+			return $lock;
+		}
 
 		// Delete
 		$args = new stdClass();
@@ -872,23 +876,14 @@ class commentController extends comment
 		}
 
 		$output = executeQuery('comment.deleteCommentList', $args);
-
-		// update the number of comments
-		$comment_count = $oCommentModel->getCommentCount($document_srl);
-
-		// only document is exists
-		if(isset($comment_count))
+		if($output->toBool() && $lock->data)
 		{
-			// create the controller object of the document
-			$oDocumentController = getController('document');
-
-			// update comment count of the article posting
-			$output = $oDocumentController->updateCommentCount($document_srl, $comment_count, NULL, FALSE);
-			if(!$output->toBool())
-			{
-				$oDB->rollback();
-				return $output;
-			}
+			$output = $this->refreshCommentCount($lock->data, NULL, FALSE, $current_read);
+		}
+		if(!$output->toBool())
+		{
+			$oDB->rollback();
+			return $output;
 		}
 
 		// call a trigger (after)
