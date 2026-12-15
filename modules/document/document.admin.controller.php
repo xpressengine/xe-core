@@ -874,9 +874,14 @@ class documentAdminController extends document
 		$oDB = &DB::getInstance();
 		$oDB->begin();
 
-		//DB restore
+		// Trash contains the saved document fields, including the original guest hash.
+		if(!empty($originObject->password)) $originObject->password_is_hashed = true;
 		$output = $oDocumentController->insertDocument($originObject, false, true, false);
-		if(!$output->toBool()) return new BaseObject(-1, $output->getMessage());
+		if(!$output->toBool())
+		{
+			$oDB->rollback();
+			return new BaseObject(-1, $output->getMessage());
+		}
 
 		//FILE restore
 		$oDocument = $oDocumentModel->getDocument($originObject->document_srl);
@@ -887,17 +892,18 @@ class documentAdminController extends document
 			$args->upload_target_srl = $oDocument->document_srl;
 			$args->isvalid = 'Y';
 			$output = executeQuery('file.updateFileValid', $args);
-		}
-
-		// call a trigger (after)
-		if($output->toBool())
-		{
-			$trigger_output = ModuleHandler::triggerCall('document.restoreTrash', 'after', $originObject);
-			if(!$trigger_output->toBool())
+			if(!$output->toBool())
 			{
 				$oDB->rollback();
-				return $trigger_output;
+				return $output;
 			}
+		}
+
+		$trigger_output = ModuleHandler::triggerCall('document.restoreTrash', 'after', $originObject);
+		if(!$trigger_output->toBool())
+		{
+			$oDB->rollback();
+			return $trigger_output;
 		}
 
 		// commit
