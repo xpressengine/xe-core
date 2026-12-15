@@ -61,7 +61,8 @@ class documentAdminController extends document
 		$oDB = &DB::getInstance();
 		$oDB->begin();
 		require_once _XE_PATH_ . 'modules/file/file.transfer.php';
-		$transfer = new XEAttachmentTransfer();
+		$compensate = $oDB instanceof DBMysql && !($oDB instanceof DBMysql_innodb) && !($oDB instanceof DBMysqli_innodb);
+		$transfer = new XEAttachmentTransfer($compensate);
 		if(!$oDB->onTransactionEnd(array($transfer, 'finish'))) return new BaseObject(-1, 'msg_invalid_request');
 
 		$triggerObj = new stdClass();
@@ -78,11 +79,11 @@ class documentAdminController extends document
 			return $output;
 		}
 
+		$source_groups = array();
 		// The plain MySQL drivers cannot roll back a previous file deletion.
 		// Check the entire batch before changing any document attachment.
-		if($oDB instanceof DBMysql && !($oDB instanceof DBMysql_innodb) && !($oDB instanceof DBMysqli_innodb))
+		if($compensate)
 		{
-			$transfer->beginNonTransactionalMove();
 			foreach($document_srl_list as $id)
 			{
 				$source = $oDocumentModel->getDocument($id);
@@ -130,13 +131,14 @@ class documentAdminController extends document
 				return new BaseObject(-1, 'msg_invalid_document');
 			}
 			$obj->content = $output_ori->data->content;
-			$transfer->rememberDocument($output_ori->data);
+			if($compensate) $source_groups[$output_ori->data->module_srl][] = $document_srl;
 			$attachment_paths = array();
 
 			if($module_srl != $obj->module_srl)
 			{
 				if($oDocument->hasUploadedFiles())
 				{
+					$transfer->remember('document.updateUploadedCount', $output_ori->data);
 					$output = $transfer->copyFiles($oDocument->getUploadedFiles(), $module_srl, $document_srl, $attachment_paths, TRUE);
 					if(!$output->toBool())
 					{
@@ -183,6 +185,11 @@ class documentAdminController extends document
 		$args = new stdClass();
 		$args->document_srls = implode(',',$document_srl_list);
 		$args->module_srl = $module_srl;
+		// Restore related rows in one batch per original board.
+		foreach($source_groups as $source => $ids)
+		{
+			$source_groups[$source] = (object) array('module_srl' => $source, 'document_srls' => implode(',', $ids));
+		}
 		$queries = array('comment.updateCommentModule', 'comment.updateCommentListModule');
 		if(getClass('trackback')) $queries[] = 'trackback.updateTrackbackModule';
 		$queries[] = 'tag.updateTagModule';
@@ -194,7 +201,7 @@ class documentAdminController extends document
 				$oDB->rollback();
 				return $output;
 			}
-			$transfer->rememberModule($query);
+			foreach($source_groups as $original) $transfer->remember($query, $original);
 		}
 
 		// Call a trigger (before)
@@ -205,7 +212,6 @@ class documentAdminController extends document
 			return $output;
 		}
 
-		$transfer->completeMove();
 		$oDB->commit();
 		//remove from cache
 		$oCacheHandler = CacheHandler::getInstance('object');

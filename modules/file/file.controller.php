@@ -881,14 +881,11 @@ class fileController extends file
 
 			$args = new stdClass();
 			$args->file_srl = $srl;
-			$output = DB::getInstance()->executeQuery('file.getFile', $args, NULL, isset($this->transferDeletes[$srl]) ? 'master' : NULL);
-			if(isset($this->transferDeletes[$srl]) && (!$output->toBool() || !$output->data))
-			{
-				return new BaseObject(-1, 'msg_file_not_found');
-			}
-
+			$transfer = isset($this->transferDeletes[$srl]) ? $this->transferDeletes[$srl] : NULL;
+			$output = DB::getInstance()->executeQuery('file.getFile', $args, NULL, $transfer ? 'master' : NULL);
 			if(!$output->toBool() || !$output->data)
 			{
+				if($transfer) return new BaseObject(-1, 'msg_file_not_found');
 				continue;
 			}
 
@@ -903,28 +900,25 @@ class fileController extends file
 			$uploaded_filename = $output->data->uploaded_filename;
 
 			// Call a trigger (before)
-			if(isset($this->transferDeletes[$srl])) $original_file = clone $output->data;
-			$trigger_obj = $output->data;
+			$trigger_obj = $transfer ? clone $file_info : $file_info;
 			$output = ModuleHandler::triggerCall('file.deleteFile', 'before', $trigger_obj);
 			if(!$output->toBool()) return $output;
 
 			// Remove from the DB
 			$output = executeQuery('file.deleteFile', $args);
 			if(!$output->toBool()) return $output;
-			if(isset($this->transferDeletes[$srl])) $this->transferDeletes[$srl]->rememberDeletedFile($original_file);
+			if($transfer)
+			{
+				$file_info->is_cover = $file_info->cover_image;
+				$transfer->remember('file.insertFile', $file_info);
+				$transfer->retired($srl, $uploaded_filename);
+			}
 
 			// Call a trigger (after)
 			$trigger_output = ModuleHandler::triggerCall('file.deleteFile', 'after', $trigger_obj);
 			if(!$trigger_output->toBool()) return $trigger_output;
 
-			if(isset($this->transferDeletes[$srl]))
-			{
-				$this->transferDeletes[$srl]->retired($srl, $uploaded_filename);
-			}
-			else
-			{
-				FileHandler::removeFile($uploaded_filename);
-			}
+			if(!$transfer) FileHandler::removeFile($uploaded_filename);
 		}
 
 		$oDocumentController->updateUploaedCount($documentSrlList);

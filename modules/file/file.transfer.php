@@ -2,71 +2,36 @@
 if(!defined('__XE__')) exit;
 
 /**
- * One move/copy operation. A nested commit alone cannot release the source.
- * Re-read the affected rows because a driver may not support rollback or an
- * enclosing operation may have rolled back to a savepoint and then committed.
+ * File lifetime follows the enclosing transaction. Only plain MySQL moves
+ * need an undo log because their driver cannot roll back database writes.
  */
 class XEAttachmentTransfer
 {
 	private $created = array();
 	private $retired = array();
-	private $compensate = FALSE;
-	private $undo = array();
+	private $undo;
 	private $aliases = array();
-	private $completed = FALSE;
-	private $documents = array();
 	private $categories = array();
 
-	function rememberCategory($module_srl, $category_srl)
+	function __construct($compensate = FALSE)
 	{
-		if($this->compensate && $category_srl) $this->categories[$category_srl] = $module_srl;
-	}
-
-	function completeMove()
-	{
-		$this->completed = TRUE;
-	}
-
-	// Plain MySQL drivers acknowledge rollback without undoing any rows.
-	// Retain only the inverse of each successful core write for this move.
-	function beginNonTransactionalMove()
-	{
-		$this->compensate = TRUE;
+		if($compensate) $this->undo = array();
 	}
 
 	function remember($query, $args)
 	{
-		if($this->compensate) $this->undo[] = array($query, clone $args);
+		if(isset($this->undo)) $this->undo[] = array($query, clone $args);
+	}
+
+	function rememberCategory($module_srl, $category_srl)
+	{
+		if(isset($this->undo) && $category_srl) $this->categories[$category_srl] = $module_srl;
 	}
 
 	function deleteAlias($document_srl)
 	{
-		if($this->compensate) $this->aliases[] = $document_srl;
+		if(isset($this->undo)) $this->aliases[] = $document_srl;
 		else getController('document')->deleteDocumentAliasByDocument($document_srl);
-	}
-
-	function rememberDeletedFile($row)
-	{
-		if(!$this->compensate) return;
-		$original = clone $row;
-		$original->is_cover = $row->cover_image;
-		$this->remember('file.insertFile', $original);
-	}
-
-	function rememberDocument($row)
-	{
-		if(!$this->compensate) return;
-		$identity = new stdClass();
-		$identity->module_srl = $row->module_srl;
-		$identity->document_srls = $row->document_srl;
-		$this->documents[] = $identity;
-		$this->remember('document.updateUploadedCount', $row);
-	}
-
-	function rememberModule($query)
-	{
-		if(!$this->compensate) return;
-		foreach($this->documents as $row) $this->remember($query, $row);
 	}
 
 	/** A failed copy can leave a partial destination even when copy() returns false. */
@@ -90,8 +55,7 @@ class XEAttachmentTransfer
 
 	function finish($committed)
 	{
-		if($this->compensate && !$this->completed) $committed = FALSE;
-		if($this->compensate && !$committed)
+		if(!$committed && isset($this->undo))
 		{
 			while($step = array_pop($this->undo))
 			{

@@ -135,25 +135,32 @@ class DB
 	private $transactionNestedLevel = 0;
 	private $transactionEndCallbacks = array();
 
-	/**
-	 * Wait for the outer transaction, including when a savepoint is rolled back.
-	 * Callbacks must reconcile against the resulting state on the primary.
-	 */
+	/** Commit effects wait for the outer commit. Undo effects belong to this savepoint. */
 	function onTransactionEnd($callback)
 	{
-		if(!$this->transaction_started) return FALSE;
-		$this->transactionEndCallbacks[] = $callback;
+		if(!$this->transactionNestedLevel || !is_callable($callback)) return FALSE;
+		$this->transactionEndCallbacks[$this->transactionNestedLevel][] = $callback;
 		return TRUE;
 	}
 
-	private function notifyTransactionEnd($committed)
+	private function endTransactionLevel($committed)
 	{
-		$callbacks = $this->transactionEndCallbacks;
-		$this->transactionEndCallbacks = array();
-		foreach($callbacks as $callback)
+		$level = $this->transactionNestedLevel--;
+		$this->transaction_started = $this->transactionNestedLevel > 0;
+		if(empty($this->transactionEndCallbacks[$level])) return;
+
+		$callbacks = $this->transactionEndCallbacks[$level];
+		unset($this->transactionEndCallbacks[$level]);
+		if($committed && $this->transaction_started)
 		{
-			call_user_func($callback, $committed);
+			// A later rollback of the parent must undo these changes too.
+			foreach($callbacks as $callback) $this->transactionEndCallbacks[$level - 1][] = $callback;
+			return;
 		}
+
+		// Undo dependent operations in reverse order, e.g. two moves of one file.
+		if(!$committed) $callbacks = array_reverse($callbacks);
+		foreach($callbacks as $callback) call_user_func($callback, $committed);
 	}
 
 	/**
@@ -1159,13 +1166,7 @@ class DB
 		}
 		if($this->_rollback($this->transactionNestedLevel))
 		{
-			$this->transactionNestedLevel--;
-
-			if(!$this->transactionNestedLevel)
-			{
-				$this->transaction_started = FALSE;
-				$this->notifyTransactionEnd(FALSE);
-			}
+			$this->endTransactionLevel(FALSE);
 		}
 	}
 
@@ -1186,20 +1187,9 @@ class DB
 	 */
 	function commit($force = FALSE)
 	{
-		if(!$force && (!$this->isConnected() || !$this->transaction_started))
-		{
-			return;
-		}
-		if($this->transactionNestedLevel == 1 && $this->_commit())
-		{
-			$this->transaction_started = FALSE;
-			$this->transactionNestedLevel = 0;
-			$this->notifyTransactionEnd(TRUE);
-		}
-		else
-		{
-			$this->transactionNestedLevel--;
-		}
+		if(!$this->transactionNestedLevel || (!$force && !$this->isConnected())) return;
+		if($this->transactionNestedLevel == 1 && !$this->_commit()) return;
+		$this->endTransactionLevel(TRUE);
 	}
 
 	/**
