@@ -113,6 +113,12 @@ class boardAPI extends board {
 		if($content){
 			$output = $content->gets('document_srl','category_srl','member_srl','nick_name','title','content','tags','readed_count','voted_count','blamed_count','comment_count','regdate','last_update','extra_vars','status');
 
+			// Match the anonymous author representation used by documentItem.
+			if($output->member_srl < 0)
+			{
+				$output->member_srl = 0;
+			}
+
 			$output->content = $content->getContent(false, false, true, false, true);
 
 			$t_width  = Context::get('thumbnail_width');
