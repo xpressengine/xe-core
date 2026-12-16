@@ -81,8 +81,7 @@ class pointController extends point
 			$oPointModel = getModel('point');
 			$cur_point = $oPointModel->getPoint($member_srl, true);
 
-			$point = $module_config['insert_document'];
-			if(strlen($point) == 0 && !is_int($point)) $point = $config->insert_document;
+			$point = $this->getDocumentReward($module_config, $config);
 			$cur_point += $point;
 			// Add points for attaching a file
 			$point = $module_config['upload_file'];
@@ -117,8 +116,7 @@ class pointController extends point
 			$oPointModel = getModel('point');
 			$cur_point = $oPointModel->getPoint($oDocument->get('member_srl'), true);
 
-			$point = $module_config['insert_document'];
-			if(strlen($point) == 0 && !is_int($point)) $point = $config->insert_document;
+			$point = $this->getDocumentReward($module_config, $config);
 			$cur_point += $point;
 			// Add points for attaching a file
 			$point = $module_config['upload_file'];
@@ -206,8 +204,7 @@ class pointController extends point
 			$config = $oModuleModel->getModuleConfig('point');
 			$module_config = $oModuleModel->getModulePartConfig('point', $module_srl);
 
-			$point = $module_config['insert_document'];
-			if(strlen($point) == 0 && !is_int($point)) $point = $config->insert_document;
+			$point = $this->getDocumentReward($module_config, $config);
 			// if the point is set to decrease when writing a document, make sure it does not increase the points when deleting an article
 			if($point < 0) return new BaseObject();
 			$cur_point -= $point;

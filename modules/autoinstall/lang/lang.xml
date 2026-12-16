@@ -1,5 +1,9 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <lang>
+	<item name="msg_package_files_missing">
+		<value xml:lang="ko"><![CDATA[패키지에서 설치할 파일을 찾지 못했습니다.]]></value>
+		<value xml:lang="en"><![CDATA[No files were found to install from the package.]]></value>
+	</item>
 	<item name="autoinstall">
 		<value xml:lang="ko"><![CDATA[쉬운 설치]]></value>
 		<value xml:lang="en"><![CDATA[EasyInstall]]></value>
@@ -407,5 +411,17 @@
 			<value xml:lang="en"><![CDATA[DrEditor component]]></value>
 			<value xml:lang="jp"><![CDATA[段落エディタコンポーネント]]></value>
 		</item>
+	</item>
+	<item name="msg_catalog_refresh_failed">
+		<value xml:lang="ko"><![CDATA[자료실 목록을 갱신하지 못했습니다.]]></value>
+		<value xml:lang="en"><![CDATA[The package list could not be refreshed.]]></value>
+	</item>
+	<item name="msg_installed_refresh_failed">
+		<value xml:lang="ko"><![CDATA[설치가 완료되었으나 자료실 목록을 갱신하지 못했습니다.]]></value>
+		<value xml:lang="en"><![CDATA[Installation completed, but the package list could not be refreshed.]]></value>
+	</item>
+	<item name="msg_deleted_refresh_failed">
+		<value xml:lang="ko"><![CDATA[삭제가 완료되었으나 자료실 목록을 갱신하지 못했습니다.]]></value>
+		<value xml:lang="en"><![CDATA[Removal completed, but the package list could not be refreshed.]]></value>
 	</item>
 </lang>

@@ -282,6 +282,7 @@ class documentController extends document
 			$obj->email_address = $logged_info->email_address;
 			$obj->homepage = $logged_info->homepage;
 		}
+		$from_trash = $isRestore && !$manual_inserted;
 		// If the tile is empty, extract string from the contents.
 		$obj->title = htmlspecialchars($obj->title, ENT_COMPAT | ENT_HTML401, 'UTF-8', false);
 		settype($obj->title, "string");
@@ -290,7 +291,7 @@ class documentController extends document
 		if($obj->title == '') $obj->title = 'Untitled';
 		// Remove XE's own tags from the contents.
 		$obj->content = preg_replace('!<\!--(Before|After)(Document|Comment)\(([0-9]+),([0-9]+)\)-->!is', '', $obj->content);
-		if(Mobile::isFromMobilePhone() && $obj->use_editor != 'Y')
+		if(!$from_trash && Mobile::isFromMobilePhone() && $obj->use_editor != 'Y')
 		{
 			if($obj->use_html != 'Y')
 			{
@@ -307,7 +308,7 @@ class documentController extends document
 			return new BaseObject(-1,'msg_invalid_request');
 		}
 
-		$obj->lang_code = Context::getLangType();
+		if(!$from_trash || !property_exists($obj, 'lang_code')) $obj->lang_code = Context::getLangType();
 		// Insert data into the DB
 		if(!$obj->status) $this->_checkDocumentStatusForOldVersion($obj);
 		$output = executeQuery('document.insertDocument', $obj);
@@ -316,7 +317,7 @@ class documentController extends document
 			$oDB->rollback();
 			return $output;
 		}
-		if($isRestore && !$manual_inserted)
+		if($from_trash)
 		{
 			// Moderation may have changed comments while the document was in trash.
 			// The inserted row is already locked by this transaction.
@@ -792,11 +793,19 @@ class documentController extends document
 		$oDB = &DB::getInstance();
 		$oDB->begin();
 
-		/*$output = executeQuery('document.insertTrash', $trash_args);
-		  if (!$output->toBool()) {
-		  $oDB->rollback();
-		  return $output;
-		  }*/
+		// The display object can contain a translation. Archive the locked base row.
+		$columns = array('title', 'content', 'lang_code');
+		$source = $oDB->executeQuery('document.getDocument', $trash_args, $columns, 'master_for_update');
+		if(!$source->toBool() || !$source->data)
+		{
+			$oDB->rollback();
+			return $source->toBool() ? new BaseObject(-1, 'msg_invalid_document') : $source;
+		}
+		$original = $oDocument->variables;
+		foreach($columns as $column)
+		{
+			$original[$column] = $source->data->$column;
+		}
 
 		// new trash module
 		require_once(_XE_PATH_.'modules/trash/model/TrashVO.php');
@@ -804,7 +813,7 @@ class documentController extends document
 		$oTrashVO->setTrashSrl(getNextSequence());
 		$oTrashVO->setTitle($oDocument->variables['title']);
 		$oTrashVO->setOriginModule('document');
-		$oTrashVO->setSerializedObject(serialize($oDocument->variables));
+		$oTrashVO->setSerializedObject(serialize($original));
 		$oTrashVO->setDescription($obj->description);
 
 		$oTrashAdminController = getAdminController('trash');

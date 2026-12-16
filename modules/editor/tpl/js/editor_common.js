@@ -65,11 +65,12 @@ function _editorAutoSave(exe, callback) {
 	try{
 		content = editorGetContent(editor_sequence);
 	}catch(e){
+		return;
 	}
 
 	// 내용이 이전에 저장하였던 것과 다르면 자동 저장을 함 또는 강제 저장 설정시 자동 저장
 	if(title != editorAutoSaveObj.title || content != editorAutoSaveObj.content || exe) {
-		var params, oDate = new Date();
+		var params, state = editorAutoSaveObj, waiting = show_waiting_message;
 
 		params = {
 			title   : title,
@@ -78,29 +79,32 @@ function _editorAutoSave(exe, callback) {
 			document_srl : editorRelKeys[editor_sequence].primary.value
 		};
 
-		editorAutoSaveObj.title   = title;
-		editorAutoSaveObj.content = content;
-
-		// 메시지 만들어서 보여줌
-		jQuery("#editor_autosaved_message_"+editor_sequence).text(oDate.getHours()+':'+oDate.getMinutes()+' '+auto_saved_msg).show(300);
-
-		// 현재 자동저장중임을 설정
-		editorAutoSaveObj.locked = true;
-
-		// 서버 호출 (서버와 교신중이라는 메세지를 보이지 않도록 함)
+		// A success callback may start another save before this request completes.
+		var released = false;
+		var release = function() {
+			if(released) return;
+			released = true;
+			state.locked = false;
+		};
+		state.locked = true;
 		show_waiting_message = false;
-		exec_xml(
-			"editor",
-			"procEditorSaveDoc",
-			params,
-			function() {
-				var arg = jQuery.extend({}, params, {auto_saved_msg:auto_saved_msg});
+		try {
+			exec_xml("editor", "procEditorSaveDoc", params, function(response) {
+				release();
+				if(state !== editorAutoSaveObj || !response || (response.error !== '0' && response.error !== 0)) return;
+				state.title = title;
+				state.content = content;
 
-				editorAutoSaveObj.locked = false;
-				if(jQuery.isFunction(callback)) callback(arg);
-			}
-		);
-		show_waiting_message = true;
+				var oDate = new Date();
+				jQuery("#editor_autosaved_message_"+editor_sequence).text(oDate.getHours()+':'+oDate.getMinutes()+' '+auto_saved_msg).show(300);
+				if(jQuery.isFunction(callback)) callback(jQuery.extend({}, params, {auto_saved_msg:auto_saved_msg}));
+			}, undefined, undefined, undefined, release);
+		} catch(e) {
+			release();
+			throw e;
+		} finally {
+			show_waiting_message = waiting;
+		}
 	}
 }
 
