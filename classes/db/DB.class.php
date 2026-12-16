@@ -135,6 +135,11 @@ class DB
 	private $transactionNestedLevel = 0;
 	private $transactionEndCallbacks = array();
 
+	function getTransactionLevel()
+	{
+		return $this->transactionNestedLevel;
+	}
+
 	/** Commit effects wait for the outer commit. Undo effects belong to this savepoint. */
 	function onTransactionEnd($callback)
 	{

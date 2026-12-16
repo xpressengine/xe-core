@@ -1,0 +1,11 @@
+<query id="getSelectedTrash" action="select">
+    <tables>
+        <table name="trash" />
+    </tables>
+    <columns>
+        <column name="*" />
+    </columns>
+    <conditions>
+        <condition operation="in" column="trash_srl" var="trashSrls" filter="number" notnull="notnull" />
+    </conditions>
+</query>
