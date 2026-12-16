@@ -114,8 +114,8 @@ class rssView extends rss
 						$info->description = str_replace('\'', '&apos;', htmlspecialchars($this->module_info->description, ENT_COMPAT | ENT_HTML401, 'UTF-8', false));
 					}
 					$info->link = getUrl('','mid',$mid);
-					$info->feed_copyright = str_replace('\'', '&apos;', htmlspecialchars($feed_config->feed_copyright, ENT_COMPAT | ENT_HTML401, 'UTF-8', false));
-					if(!$info->feed_copyright)
+					$info->feed_copyright = str_replace('\'', '&apos;', htmlspecialchars($config->feed_copyright, ENT_COMPAT | ENT_HTML401, 'UTF-8', false));
+					if($info->feed_copyright === '')
 					{
 						$info->feed_copyright = str_replace('\'', '&apos;', htmlspecialchars($total_config->feed_copyright, ENT_COMPAT | ENT_HTML401, 'UTF-8', false));
 					}
