@@ -425,7 +425,14 @@ class Mail extends PHPMailer
 	 */
 	function getPlainContent()
 	{
-		return chunk_split(base64_encode(str_replace(array("<", ">", "&"), array("&lt;", "&gt;", "&amp;"), $this->content)));
+		$text = $this->content;
+		if($this->content_type == 'html')
+		{
+			$text = preg_replace('~<br\\b[^>]*>|</(?:p|div|li|tr|h[1-6])\\s*>~i', "\n", $text);
+			$text = html_entity_decode(strip_tags($text), ENT_QUOTES, 'UTF-8');
+			$text = trim($text);
+		}
+		return chunk_split(base64_encode($text));
 	}
 
 	/**
