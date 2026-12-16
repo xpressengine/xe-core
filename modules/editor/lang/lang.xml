@@ -383,6 +383,14 @@
 		<value xml:lang="tr"><![CDATA[Kendiliğinden kaydolan bir makale mevcut. Bunu kurtarmak ister misiniz? Otomatik kaydolan taslak, geçerli makaleyi kaydedince, çıkartılacaktır]]></value>
 		<value xml:lang="vi"><![CDATA[Đã có bài viết tự động lưu. Bạn có muốn khôi phục nó không? Bài viết tự động lưu sẽ tự động hủy sau khi bạn hoàn thành bài viết này và bấm 'Gửi']]></value>
 	</item>
+	<item name="msg_autosave_title_too_long">
+		<value xml:lang="ko"><![CDATA[자동 저장하려면 제목을 250자 이내로 줄여 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[Shorten the title to 250 characters or fewer to enable autosave.]]></value>
+	</item>
+	<item name="msg_autosave_conflict">
+		<value xml:lang="ko"><![CDATA[기존 임시 저장본이 여러 개여서 자동 저장하지 못했습니다.]]></value>
+		<value xml:lang="en"><![CDATA[Autosave stopped because multiple drafts already exist.]]></value>
+	</item>
 	<item name="msg_auto_saved">
 		<value xml:lang="ko"><![CDATA[자동 저장되었습니다.]]></value>
 		<value xml:lang="en"><![CDATA[Automatically Saved.]]></value>
