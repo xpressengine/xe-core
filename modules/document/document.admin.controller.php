@@ -60,6 +60,10 @@ class documentAdminController extends document
 
 		$oDB = &DB::getInstance();
 		$oDB->begin();
+		require_once _XE_PATH_ . 'modules/file/file.transfer.php';
+		$compensate = $oDB instanceof DBMysql && !($oDB instanceof DBMysql_innodb) && !($oDB instanceof DBMysqli_innodb);
+		$transfer = new XEAttachmentTransfer($compensate);
+		if(!$oDB->onTransactionEnd(array($transfer, 'finish'))) return new BaseObject(-1, 'msg_invalid_request');
 
 		$triggerObj = new stdClass();
 		$triggerObj->document_srls = implode(',',$document_srl_list);
@@ -73,6 +77,35 @@ class documentAdminController extends document
 		{
 			$oDB->rollback();
 			return $output;
+		}
+
+		$source_groups = array();
+		// The plain MySQL drivers cannot roll back a previous file deletion.
+		// Check the entire batch before changing any document attachment.
+		if($compensate)
+		{
+			foreach($document_srl_list as $id)
+			{
+				$source = $oDocumentModel->getDocument($id);
+				if(!$source->isExists() || $source->get('module_srl') == $module_srl) continue;
+				$args = new stdClass();
+				$args->document_srl = $id;
+				$result = $oDB->executeQuery('file.getCommentAttachments', $args, NULL, 'master');
+				if(!$result->toBool())
+				{
+					$oDB->rollback();
+					return $result;
+				}
+				if(!$result->data) continue;
+				foreach(is_array($result->data) ? $result->data : array($result->data) as $file)
+				{
+					if(!is_file($file->uploaded_filename) || !is_readable($file->uploaded_filename))
+					{
+						$oDB->rollback();
+						return new BaseObject(-1, 'msg_file_not_found');
+					}
+				}
+			}
 		}
 
 		for($i=count($document_srl_list)-1;$i>=0;$i--)
@@ -89,59 +122,38 @@ class documentAdminController extends document
 			$obj = $oDocument->getObjectVars();
 
 			// ISSUE https://github.com/xpressengine/xe-core/issues/32
+			$args_doc_origin = new stdClass();
 			$args_doc_origin->document_srl = $document_srl;
-			$output_ori = executeQuery('document.getDocument', $args_doc_origin, array('content'));
-			$obj->content = $output_ori->data->content;
-
-			// Move the attached file if the target module is different
-			if($module_srl != $obj->module_srl && $oDocument->hasUploadedFiles())
+			$output_ori = $oDB->executeQuery('document.getDocument', $args_doc_origin, array('content', 'module_srl', 'document_srl', 'category_srl', 'uploaded_count'), 'master_for_update');
+			if(!$output_ori->toBool() || !$output_ori->data || $output_ori->data->module_srl != $obj->module_srl)
 			{
-				$oFileController = getController('file');
-
-				$files = $oDocument->getUploadedFiles();
-				$delete_file_srls = array();
-				if(is_array($files))
-				{
-					foreach($files as $val)
-					{
-						$file_info = array();
-						$file_info['tmp_name'] = $val->uploaded_filename;
-						$file_info['name'] = $val->source_filename;
-						$inserted_file = $oFileController->insertFile($file_info, $module_srl, $obj->document_srl, $val->download_count, true);
-
-						if(!$inserted_file->toBool()) {
-							$oDB->rollback();
-							return $inserted_file;
-						}
-
-						if($inserted_file && $inserted_file->toBool())
-						{
-							// for image/video files
-							if($val->direct_download == 'Y')
-							{
-								$source_filename = substr($val->uploaded_filename,2);
-								$target_filename = substr($inserted_file->get('uploaded_filename'),2);
-								$obj->content = str_replace($source_filename, $target_filename, $obj->content);
-								// For binary files
-							}
-							else
-							{
-								$obj->content = str_replace('file_srl='.$val->file_srl, 'file_srl='.$inserted_file->get('file_srl'), $obj->content);
-								$obj->content = str_replace('sid='.$val->sid, 'sid='.$inserted_file->get('sid'), $obj->content);
-							}
-						}
-						$delete_file_srls[] = $val->file_srl;
-					}
-					// Delete an existing file
-					$oFileController->deleteFile($delete_file_srls);
-				}
-				// Set the all files to be valid
-				$oFileController->setFilesValid($obj->document_srl);
+				$oDB->rollback();
+				return new BaseObject(-1, 'msg_invalid_document');
 			}
+			$obj->content = $output_ori->data->content;
+			if($compensate) $source_groups[$output_ori->data->module_srl][] = $document_srl;
+			$attachment_paths = array();
 
 			if($module_srl != $obj->module_srl)
 			{
-				$oDocumentController->deleteDocumentAliasByDocument($obj->document_srl);
+				if($oDocument->hasUploadedFiles())
+				{
+					$transfer->remember('document.updateUploadedCount', $output_ori->data);
+					$output = $transfer->copyFiles($oDocument->getUploadedFiles(), $module_srl, $document_srl, $attachment_paths, TRUE);
+					if(!$output->toBool())
+					{
+						$oDB->rollback();
+						return $output;
+					}
+				}
+				$output = $transfer->moveCommentFiles($document_srl, $module_srl, $attachment_paths);
+				if(!$output->toBool())
+				{
+					$oDB->rollback();
+					return $output;
+				}
+				if($attachment_paths) $obj->content = strtr($obj->content, $attachment_paths);
+				$transfer->deleteAlias($obj->document_srl);
 			}
 			// Move a module of the article
 			$obj->module_srl = $module_srl;
@@ -151,6 +163,7 @@ class documentAdminController extends document
 				$oDB->rollback();
 				return $output;
 			}
+			$transfer->remember('document.updateDocumentModule', $output_ori->data);
 
 			//Move a module of the extra vars
 			$output = executeQuery('document.moveDocumentExtraVars', $obj);
@@ -158,9 +171,12 @@ class documentAdminController extends document
 				$oDB->rollback();
 				return $output;
 			}
+			$transfer->remember('document.moveDocumentExtraVars', $output_ori->data);
 			// Set 0 if a new category doesn't exist after catergory change
 			if($source_category_srl != $category_srl)
 			{
+				$transfer->rememberCategory($oDocument->get('module_srl'), $source_category_srl);
+				$transfer->rememberCategory($module_srl, $category_srl);
 				if($source_category_srl) $oDocumentController->updateCategoryCount($oDocument->get('module_srl'), $source_category_srl);
 				if($category_srl) $oDocumentController->updateCategoryCount($module_srl, $category_srl);
 			}
@@ -169,39 +185,25 @@ class documentAdminController extends document
 		$args = new stdClass();
 		$args->document_srls = implode(',',$document_srl_list);
 		$args->module_srl = $module_srl;
-		// move the comment
-		$output = executeQuery('comment.updateCommentModule', $args);
-		if(!$output->toBool())
+		// Restore related rows in one batch per original board.
+		foreach($source_groups as $source => $ids)
 		{
-			$oDB->rollback();
-			return $output;
+			$source_groups[$source] = (object) array('module_srl' => $source, 'document_srls' => implode(',', $ids));
 		}
-
-		$output = executeQuery('comment.updateCommentListModule', $args);
-		if(!$output->toBool())
+		$queries = array('comment.updateCommentModule', 'comment.updateCommentListModule');
+		if(getClass('trackback')) $queries[] = 'trackback.updateTrackbackModule';
+		$queries[] = 'tag.updateTagModule';
+		foreach($queries as $query)
 		{
-			$oDB->rollback();
-			return $output;
-		}
-		
-		// move the trackback
-		if(getClass('trackback'))
-		{
-			$output = executeQuery('trackback.updateTrackbackModule', $args);
+			$output = executeQuery($query, $args);
 			if(!$output->toBool())
 			{
 				$oDB->rollback();
 				return $output;
 			}
+			foreach($source_groups as $original) $transfer->remember($query, $original);
 		}
 
-		// Tags
-		$output = executeQuery('tag.updateTagModule', $args);
-		if(!$output->toBool())
-		{
-			$oDB->rollback();
-			return $output;
-		}
 		// Call a trigger (before)
 		$output = ModuleHandler::triggerCall('document.moveDocumentModule', 'after', $triggerObj);
 		if(!$output->toBool())
@@ -242,6 +244,9 @@ class documentAdminController extends document
 
 		$oDB = &DB::getInstance();
 		$oDB->begin();
+		require_once _XE_PATH_ . 'modules/file/file.transfer.php';
+		$transfer = new XEAttachmentTransfer();
+		if(!$oDB->onTransactionEnd(array($transfer, 'finish'))) return new BaseObject(-1, 'msg_invalid_request');
 
 		$triggerObj = new stdClass();
 		$triggerObj->document_srls = implode(',',$document_srl_list);
@@ -293,40 +298,22 @@ class documentAdminController extends document
 			$obj->document_srl = getNextSequence();
 			$obj->category_srl = $category_srl;
 			$obj->password_is_hashed = true;
+			// Only published replies should update the copied document.
+			unset($obj->last_updater);
 			$obj->comment_count = 0;
 			$obj->trackback_count = 0;
 
 			// Pre-register the attachment
 			if($oDocument->hasUploadedFiles())
 			{
-				$files = $oDocument->getUploadedFiles();
-				foreach($files as $val)
+				$paths = array();
+				$output = $transfer->copyFiles($oDocument->getUploadedFiles(), $module_srl, $obj->document_srl, $paths);
+				if(!$output->toBool())
 				{
-					$file_info = array();
-					$file_info['tmp_name'] = $val->uploaded_filename;
-					$file_info['name'] = $val->source_filename;
-					$oFileController = getController('file');
-					$inserted_file = $oFileController->insertFile($file_info, $module_srl, $obj->document_srl, 0, true);
-
-					if(!$inserted_file->toBool()) {
-						$oDB->rollback();
-						return $inserted_file;
-					}
-
-					// if image/video files
-					if($val->direct_download == 'Y')
-					{
-						$source_filename = substr($val->uploaded_filename,2);
-						$target_filename = substr($inserted_file->get('uploaded_filename'),2);
-						$obj->content = str_replace($source_filename, $target_filename, $obj->content);
-						// If binary file
-					}
-					else
-					{
-						$obj->content = str_replace('file_srl='.$val->file_srl, 'file_srl='.$inserted_file->get('file_srl'), $obj->content);
-						$obj->content = str_replace('sid='.$val->sid, 'sid='.$inserted_file->get('sid'), $obj->content);
-					}
+					$oDB->rollback();
+					return $output;
 				}
+				$obj->content = strtr($obj->content, $paths);
 			}
 
 			// Write a post
@@ -359,11 +346,15 @@ class documentAdminController extends document
 			{
 				$oCommentModel = getModel('comment');
 				$comment_output = $oCommentModel->getCommentList($document_srl, 0, true, 99999999);
+				if(!$comment_output || !$comment_output->toBool())
+				{
+					$oDB->rollback();
+					return $comment_output ? $comment_output : new BaseObject(-1, 'msg_invalid_comment');
+				}
 				$comments = $comment_output->data;
 				if(count($comments) > 0)
 				{
 					$oCommentController = getController('comment');
-					$success_count = 0;
 					$p_comment_srl = array();
 					foreach($comments as $comment_obj)
 					{
@@ -373,28 +364,15 @@ class documentAdminController extends document
 						// Pre-register the attachment
 						if($comment_obj->uploaded_count)
 						{
-							$files = $oFileModel->getFiles($comment_obj->comment_srl, true);
-							foreach($files as $val)
+							$paths = array();
+							$files = $oFileModel->getFiles($comment_obj->comment_srl);
+							$output = $transfer->copyFiles($files, $module_srl, $comment_srl, $paths);
+							if(!$output->toBool())
 							{
-								$file_info = array();
-								$file_info['tmp_name'] = $val->uploaded_filename;
-								$file_info['name'] = $val->source_filename;
-								$oFileController = getController('file');
-								$inserted_file = $oFileController->insertFile($file_info, $module_srl, $comment_srl, 0, true);
-								// if image/video files
-								if($val->direct_download == 'Y')
-								{
-									$source_filename = substr($val->uploaded_filename,2);
-									$target_filename = substr($inserted_file->get('uploaded_filename'),2);
-									$comment_obj->content = str_replace($source_filename, $target_filename, $comment_obj->content);
-									// If binary file
-								}
-								else
-								{
-									$comment_obj->content = str_replace('file_srl='.$val->file_srl, 'file_srl='.$inserted_file->get('file_srl'), $comment_obj->content);
-									$comment_obj->content = str_replace('sid='.$val->sid, 'sid='.$inserted_file->get('sid'), $comment_obj->content);
-								}
+								$oDB->rollback();
+								return $output;
 							}
+							$comment_obj->content = strtr($comment_obj->content, $paths);
 						}
 
 						$comment_obj->module_srl = $obj->module_srl;
@@ -404,9 +382,12 @@ class documentAdminController extends document
 						if($comment_obj->parent_srl) $comment_obj->parent_srl = $p_comment_srl[$comment_obj->parent_srl];
 
 						$output = $oCommentController->insertComment($comment_obj, true);
-						if($output->toBool()) $success_count ++;
+						if(!$output->toBool())
+						{
+							$oDB->rollback();
+							return $output;
+						}
 					}
-					$oDocumentController->updateCommentCount($obj->document_srl, $success_count, $comment_obj->nick_name, true);
 				}
 			}
 
@@ -898,9 +879,14 @@ class documentAdminController extends document
 		$oDB = &DB::getInstance();
 		$oDB->begin();
 
-		//DB restore
+		// Trash contains the saved document fields, including the original guest hash.
+		if(!empty($originObject->password)) $originObject->password_is_hashed = true;
 		$output = $oDocumentController->insertDocument($originObject, false, true, false);
-		if(!$output->toBool()) return new BaseObject(-1, $output->getMessage());
+		if(!$output->toBool())
+		{
+			$oDB->rollback();
+			return new BaseObject(-1, $output->getMessage());
+		}
 
 		//FILE restore
 		$oDocument = $oDocumentModel->getDocument($originObject->document_srl);
@@ -911,17 +897,18 @@ class documentAdminController extends document
 			$args->upload_target_srl = $oDocument->document_srl;
 			$args->isvalid = 'Y';
 			$output = executeQuery('file.updateFileValid', $args);
-		}
-
-		// call a trigger (after)
-		if($output->toBool())
-		{
-			$trigger_output = ModuleHandler::triggerCall('document.restoreTrash', 'after', $originObject);
-			if(!$trigger_output->toBool())
+			if(!$output->toBool())
 			{
 				$oDB->rollback();
-				return $trigger_output;
+				return $output;
 			}
+		}
+
+		$trigger_output = ModuleHandler::triggerCall('document.restoreTrash', 'after', $originObject);
+		if(!$trigger_output->toBool())
+		{
+			$oDB->rollback();
+			return $trigger_output;
 		}
 
 		// commit

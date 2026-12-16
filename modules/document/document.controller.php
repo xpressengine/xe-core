@@ -235,10 +235,18 @@ class documentController extends document
 		unset($obj->_saved_doc_message);
 		// Call a trigger (before)
 		$output = ModuleHandler::triggerCall('document.insertDocument', 'before', $obj);
-		if(!$output->toBool()) return $output;
+		if(!$output->toBool())
+		{
+			$oDB->rollback();
+			return $output;
+		}
 		// Register it if no given document_srl exists
 		if(!$obj->document_srl) $obj->document_srl = getNextSequence();
-		elseif(!$manual_inserted && !$isRestore && !checkUserSequence($obj->document_srl)) return new BaseObject(-1, 'msg_not_permitted');
+		elseif(!$manual_inserted && !$isRestore && !checkUserSequence($obj->document_srl))
+		{
+			$oDB->rollback();
+			return new BaseObject(-1, 'msg_not_permitted');
+		}
 
 		$oDocumentModel = getModel('document');
 		// Set to 0 if the category_srl doesn't exist
@@ -247,6 +255,7 @@ class documentController extends document
 			$category_list = $oDocumentModel->getCategoryList($obj->module_srl);
 			if(count($category_list) > 0 && !$category_list[$obj->category_srl]->grant)
 			{
+				$oDB->rollback();
 				return new BaseObject(-1, 'msg_not_permitted');
 			}
 			if(count($category_list) > 0 && !$category_list[$obj->category_srl]) $obj->category_srl = 0;
@@ -292,7 +301,11 @@ class documentController extends document
 		// Remove iframe and script if not a top adminisrator in the session.
 		if($logged_info->is_admin != 'Y') $obj->content = removeHackTag($obj->content);
 		// An error appears if both log-in info and user name don't exist.
-		if(!$logged_info->member_srl && !$obj->nick_name) return new BaseObject(-1,'msg_invalid_request');
+		if(!$logged_info->member_srl && !$obj->nick_name)
+		{
+			$oDB->rollback();
+			return new BaseObject(-1,'msg_invalid_request');
+		}
 
 		$obj->lang_code = Context::getLangType();
 		// Insert data into the DB
@@ -302,6 +315,29 @@ class documentController extends document
 		{
 			$oDB->rollback();
 			return $output;
+		}
+		if($isRestore && !$manual_inserted)
+		{
+			// Moderation may have changed comments while the document was in trash.
+			// The inserted row is already locked by this transaction.
+			require_once _XE_PATH_ . 'modules/comment/comment.class.php';
+			$count = comment::countForLockedDocument($obj);
+			if(!isset($count))
+			{
+				$oDB->rollback();
+				return new BaseObject(-1, 'msg_invalid_request');
+			}
+			$obj->comment_count = $count;
+			$count_args = new stdClass();
+			$count_args->document_srl = $obj->document_srl;
+			$count_args->comment_count = $count;
+			$count_args->last_update = $obj->last_update;
+			$count_output = executeQuery('document.updateCommentCount', $count_args);
+			if(!$count_output->toBool())
+			{
+				$oDB->rollback();
+				return $count_output;
+			}
 		}
 		// Insert extra variables if the document successfully inserted.
 		$extra_keys = $oDocumentModel->getExtraKeys($obj->module_srl);

@@ -224,27 +224,28 @@ class commentModel extends comment
 	/**
 	 * Get the total number of comments in corresponding with document_srl.
 	 * @param int $document_srl
-	 * @return int
+	 * @return int|null
 	 */
 	function getCommentCount($document_srl)
 	{
 		$args = new stdClass();
 		$args->document_srl = $document_srl;
 
-		// get the number of comments on the document module
-		$oDocumentModel = getModel('document');
-		$columnList = array('document_srl', 'module_srl');
-
-		$oDocument = $oDocumentModel->getDocument($document_srl, FALSE, TRUE, $columnList);
-
-		// return if no doc exists.
-		if(!$oDocument->isExists())
+		$type = 'master';
+		$read = self::$comment_count_read;
+		if(isset($read['document']) && $read['document']->document_srl == $document_srl)
 		{
-			return;
+			$module_srl = $read['document']->module_srl;
+			// Only nested writers may have an older consistent read already.
+			if($read['current_read']) $type = 'master_for_update';
 		}
-
-		// get a list of comments
-		$module_srl = $oDocument->get('module_srl');
+		else
+		{
+			$columnList = array('document_srl', 'module_srl');
+			$oDocument = getModel('document')->getDocument($document_srl, FALSE, TRUE, $columnList);
+			if(!$oDocument->isExists()) return;
+			$module_srl = $oDocument->get('module_srl');
+		}
 
 		//check if module is using validation system
 		$oCommentController = getController('comment');
@@ -255,10 +256,10 @@ class commentModel extends comment
 			$args->status = 1;
 		}
 
-		$output = executeQuery('comment.getCommentCount', $args, NULL, 'master');
-		$total_count = $output->data->count;
-
-		return (int) $total_count;
+		$oDB = DB::getInstance();
+		$output = $oDB->executeQuery('comment.getCommentCount', $args, NULL, $type);
+		if(!$output->toBool() || !isset($output->data->count)) return NULL;
+		return (int) $output->data->count;
 	}
 
 	/**
