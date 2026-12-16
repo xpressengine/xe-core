@@ -133,7 +133,7 @@ class moduleModel extends module
 				$output = executeQuery('module.getSiteInfoByDomain', $args);
 				$site_info = $output->data;
 
-				if($oCacheHandler->isSupport()) $oCacheHandler->put($domain_cache_key, $site_info);
+				if($output && $output->toBool() && $oCacheHandler->isSupport()) $oCacheHandler->put($domain_cache_key, $site_info);
 			}
 
 			if($site_info && $vid)
@@ -193,7 +193,7 @@ class moduleModel extends module
 					$output = executeQuery('module.getSiteInfo', $args);
 				}
 				$site_info = $output->data;
-				if($oCacheHandler->isSupport()) $oCacheHandler->put($default_site_cache_key, $site_info);
+				if($output && $output->toBool() && $oCacheHandler->isSupport()) $oCacheHandler->put($default_site_cache_key, $site_info);
 			}
 		}
 
@@ -236,6 +236,7 @@ class moduleModel extends module
 		if($module_info === false)
 		{
 			$output = executeQuery('module.getMidInfo', $args);
+			if(!$output || !$output->toBool()) return;
 			$module_info = $output->data;
 			if($oCacheHandler->isSupport())
 			{
@@ -1385,6 +1386,7 @@ class moduleModel extends module
 				$args->module = $module;
 				$args->site_srl = $site_srl;
 				$output = executeQuery('module.getModuleConfig', $args);
+				if(!$output || !$output->toBool()) return;
 				if($output->data->config) $config = unserialize($output->data->config);
 				else $config = null;
 
@@ -1425,6 +1427,7 @@ class moduleModel extends module
 				$args->module = $module;
 				$args->module_srl = $module_srl;
 				$output = executeQuery('module.getModulePartConfig', $args);
+				if(!$output || !$output->toBool()) return;
 				if($output->data->config) $config = unserialize($output->data->config);
 				else $config = null;
 
