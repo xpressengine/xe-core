@@ -1391,7 +1391,7 @@ class documentModel extends document
 		$search_target = $searchOpt->search_target;
 		$search_keyword = $searchOpt->search_keyword;
 
-		if($search_target && $search_keyword)
+		if($search_target && ($search_keyword || ($search_target === 'title' && $search_keyword === '0')))
 		{
 			switch($search_target)
 			{
