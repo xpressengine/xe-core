@@ -829,6 +829,7 @@ class memberController extends member
 			FileHandler::clearStatCache($target_filename);
 		}
 
+		unset($GLOBALS['__member_info__']['profile_image'][$member_srl]);
 		return new BaseObject(0, 'success');
 	}
 
@@ -927,6 +928,7 @@ class memberController extends member
 			FileHandler::clearStatCache($target_filename);
 		}
 
+		unset($GLOBALS['__member_info__']['image_name'][$member_srl]);
 		return new BaseObject(0, 'success');
 	}
 
@@ -950,6 +952,7 @@ class memberController extends member
 			$oMemberModel = getModel('member');
 			$profile_image = $oMemberModel->getProfileImage($member_srl);
 			FileHandler::removeFile($profile_image->file);
+			unset($GLOBALS['__member_info__']['profile_image'][$member_srl]);
 		}
 		return new BaseObject(0,'success');
 	}
@@ -974,6 +977,7 @@ class memberController extends member
 			$oMemberModel = getModel('member');
 			$image_name = $oMemberModel->getImageName($member_srl);
 			FileHandler::removeFile($image_name->file);
+			unset($GLOBALS['__member_info__']['image_name'][$member_srl]);
 		}
 		return new BaseObject(0,'success');
 	}
@@ -1069,6 +1073,7 @@ class memberController extends member
 			FileHandler::clearStatCache($target_filename);
 		}
 
+		unset($GLOBALS['__member_info__']['image_mark'][$member_srl]);
 		return new BaseObject(0, 'success');
 	}
 
@@ -1092,6 +1097,7 @@ class memberController extends member
 			$oMemberModel = getModel('member');
 			$image_mark = $oMemberModel->getImageMark($member_srl);
 			FileHandler::removeFile($image_mark->file);
+			unset($GLOBALS['__member_info__']['image_mark'][$member_srl]);
 		}
 		return new BaseObject(0,'success');
 	}
@@ -1675,6 +1681,7 @@ class memberController extends member
 		$path = sprintf('files/member_extra_info/signature/%s/', getNumberingPath($member_srl));
 		$filename = sprintf('%s%d.signature.php', $path, $member_srl);
 
+		unset($GLOBALS['__member_info__']['signature'][$member_srl]);
 		if(!$check_signature) return FileHandler::removeFile($filename);
 
 		$buff = sprintf('<?php if(!defined("__XE__")) exit();?>%s', $signature);
@@ -2997,6 +3004,12 @@ class memberController extends member
 
 	function _clearMemberCache($member_srl, $site_srl = 0)
 	{
+		unset($GLOBALS['__member_info__'][$member_srl]);
+		foreach(array('profile_image', 'image_name', 'image_mark', 'group_image_mark', 'signature') as $key)
+		{
+			unset($GLOBALS['__member_info__'][$key][$member_srl]);
+		}
+
 		$oCacheHandler = CacheHandler::getInstance('object', NULL, TRUE);
 		if($oCacheHandler->isSupport())
 		{
