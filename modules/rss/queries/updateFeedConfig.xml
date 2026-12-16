@@ -1,0 +1,14 @@
+<query id="updateFeedConfig" action="update">
+    <tables>
+        <table name="module_config" />
+    </tables>
+    <columns>
+        <column name="config" var="config" notnull="notnull" />
+        <column name="regdate" default="curdate()" />
+    </columns>
+    <conditions>
+        <condition operation="equal" column="module" var="module" notnull="notnull" />
+        <condition operation="equal" column="site_srl" var="site_srl" notnull="notnull" pipe="and" />
+        <condition operation="equal" column="config" var="previous" notnull="notnull" pipe="and" />
+    </conditions>
+</query>
