@@ -13,15 +13,15 @@
 	<!-- 목록 -->
 	<table id="commentListTable" class="x_table x_table-striped x_table-hover">
 		<caption>
-			<a href="{getUrl('search_keyword','','search_target','','act','dispCommentAdminList','Y')}">{$lang->all}</a>
+			<a href="{getUrl('search_keyword','','search_target','','act','dispCommentAdminList','page','')}">{$lang->all}</a>
 			<i>|</i>
-			<a href="{getUrl('act','dispCommentAdminList','search_target','is_secret','search_keyword','N')}">{$secret_name_list['N']}</a>
+			<a href="{getUrl('act','dispCommentAdminList','search_target','is_secret','search_keyword','N','page','')}">{$secret_name_list['N']}</a>
 			<i>|</i>
-			<a href="{getUrl('act','dispCommentAdminList','search_target','is_secret','search_keyword','Y')}">{$secret_name_list['Y']}</a>
+			<a href="{getUrl('act','dispCommentAdminList','search_target','is_secret','search_keyword','Y','page','')}">{$secret_name_list['Y']}</a>
 			<i>|</i>
-			<a href="{getUrl('act','dispCommentAdminList','search_target','is_published','search_keyword','N')}">{$lang->published_name_list['N']}</a>
+			<a href="{getUrl('act','dispCommentAdminList','search_target','is_published','search_keyword','N','page','')}">{$lang->published_name_list['N']}</a>
 			<i>|</i>
-			<a href="{getUrl('act','dispCommentAdminList','search_target','is_published','search_keyword','Y')}">{$lang->published_name_list['Y']}</a>
+			<a href="{getUrl('act','dispCommentAdminList','search_target','is_published','search_keyword','Y','page','')}">{$lang->published_name_list['Y']}</a>
 			<i>|</i>
 			<a href="{getUrl('', 'module', 'admin', 'act','dispCommentAdminDeclared')}" class="active"|cond="$act == 'dispCommentAdminDeclared'">{$lang->cmd_declared_list}({number_format($total_count)})</a>
 
