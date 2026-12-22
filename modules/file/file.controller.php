@@ -6,6 +6,9 @@
  */
 class fileController extends file
 {
+	/** @var stdClass Local deletes waiting for the outer transaction. */
+	private $pendingDeletes;
+
 	// The original is still needed if a later document trigger rejects the move.
 	private $transferDeletes = array();
 
@@ -835,6 +838,63 @@ class fileController extends file
 	}
 
 	/**
+	 * Remove originals only after commit. A rolled-back savepoint contributes no paths.
+	 *
+	 * @param DB $db
+	 * @param int $target Upload target ID.
+	 * @param string $path Filename stored in the attachment row.
+	 * @param array|null $identity File metadata captured before the delete hooks.
+	 * @return void
+	 */
+	private function deferFileRemoval($db, $target, $path, $identity)
+	{
+		if(!$identity) return;
+		if(!isset($this->pendingDeletes))
+		{
+			$this->pendingDeletes = (object)array('count' => 0, 'paths' => array());
+		}
+		$pending = $this->pendingDeletes;
+		$pending->count++;
+		$db->onTransactionEnd(function($committed) use ($db, $pending, $target, $path, $identity)
+		{
+			if($committed) $pending->paths[$target][$path] = $identity;
+			if(--$pending->count) return;
+
+			$targets = $pending->paths;
+			$pending->paths = array();
+			// XE stores each attachment in a target-specific directory. Use the indexed target
+			// to check for a replacement row, even when its file_srl has changed.
+			foreach($targets as $id => $paths)
+			{
+				$args = new stdClass;
+				$args->upload_target_srl = $id;
+				$args->sort_index = "file_srl";
+				$result = $db->executeQuery('file.getFiles', $args, array('uploaded_filename'), 'master');
+				if(!$result || !$result->toBool()) continue;
+				$rows = is_object($result->data) ? array($result->data) : $result->data;
+				foreach((array)$rows as $row) unset($paths[$row->uploaded_filename]);
+
+				$directories = array();
+				foreach($paths as $filename => $original)
+				{
+					$filename = FileHandler::getRealPath($filename);
+					clearstatcache(TRUE, $filename);
+					$now = @stat($filename);
+					if($now && $original === array($now['dev'], $now['ino'], $now['size'], $now['mtime'], $now['ctime']))
+					{
+						if(FileHandler::removeFile($filename) && strpos($filename, _XE_PATH_ . 'files/attach/') === 0)
+						{
+							$directories[dirname($filename)] = TRUE;
+						}
+					}
+				}
+				// deleteFiles() tried to remove these directories while the originals still existed.
+				foreach(array_keys($directories) as $directory) @rmdir($directory);
+			}
+		});
+	}
+
+	/**
 	 * Delete the attachment
 	 *
 	 * <pre>
@@ -882,7 +942,9 @@ class fileController extends file
 			$args = new stdClass();
 			$args->file_srl = $srl;
 			$transfer = isset($this->transferDeletes[$srl]) ? $this->transferDeletes[$srl] : NULL;
-			$output = DB::getInstance()->executeQuery('file.getFile', $args, NULL, $transfer ? 'master' : NULL);
+			$db = DB::getInstance();
+			$defer = !$transfer && $db->transaction_started && ($db instanceof DBMysqli_innodb || $db instanceof DBMysql_innodb);
+			$output = $db->executeQuery('file.getFile', $args, NULL, ($transfer || $defer) ? 'master' : NULL);
 			if(!$output->toBool() || !$output->data)
 			{
 				if($transfer) return new BaseObject(-1, 'msg_file_not_found');
@@ -898,6 +960,15 @@ class fileController extends file
 
 			$source_filename = $output->data->source_filename;
 			$uploaded_filename = $output->data->uploaded_filename;
+			if(strpos($uploaded_filename, "://") !== FALSE) $defer = FALSE;
+			if($defer)
+			{
+				$target = (int)$file_info->upload_target_srl;
+				$local = FileHandler::getRealPath($uploaded_filename);
+				clearstatcache(TRUE, $local);
+				$stat = @stat($local);
+				$identity = $stat ? array($stat['dev'], $stat['ino'], $stat['size'], $stat['mtime'], $stat['ctime']) : NULL;
+			}
 
 			// Call a trigger (before)
 			$trigger_obj = $transfer ? clone $file_info : $file_info;
@@ -918,7 +989,8 @@ class fileController extends file
 			$trigger_output = ModuleHandler::triggerCall('file.deleteFile', 'after', $trigger_obj);
 			if(!$trigger_output->toBool()) return $trigger_output;
 
-			if(!$transfer) FileHandler::removeFile($uploaded_filename);
+			if($defer) $this->deferFileRemoval($db, $target, $uploaded_filename, $identity);
+			elseif(!$transfer) FileHandler::removeFile($uploaded_filename);
 		}
 
 		$oDocumentController->updateUploaedCount($documentSrlList);
