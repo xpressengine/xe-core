@@ -13,28 +13,51 @@ class XEAttachmentTransfer
 	private $aliases = array();
 	private $categories = array();
 
+	/**
+	 * @param bool $compensate Record undo steps for moves without database rollback.
+	 */
 	function __construct($compensate = FALSE)
 	{
 		if($compensate) $this->undo = array();
 	}
 
+	/**
+	 * @param string $query Query ID to run during compensation.
+	 * @param object $args Query arguments cloned before the caller changes them.
+	 * @return void
+	 */
 	function remember($query, $args)
 	{
 		if(isset($this->undo)) $this->undo[] = array($query, clone $args);
 	}
 
+	/**
+	 * @param int|string $module_srl
+	 * @param int|string $category_srl Category to recount after compensation.
+	 * @return void
+	 */
 	function rememberCategory($module_srl, $category_srl)
 	{
 		if(isset($this->undo) && $category_srl) $this->categories[$category_srl] = $module_srl;
 	}
 
+	/**
+	 * @param int|string $document_srl Alias removal waits for commit when compensation is enabled.
+	 * @return void
+	 */
 	function deleteAlias($document_srl)
 	{
 		if(isset($this->undo)) $this->aliases[] = $document_srl;
 		else getController('document')->deleteDocumentAliasByDocument($document_srl);
 	}
 
-	/** A failed copy can leave a partial destination even when copy() returns false. */
+	/**
+	 * A failed copy can leave a partial destination even when copy() returns false.
+	 *
+	 * @param string $source
+	 * @param string $target Must not already exist.
+	 * @return bool TRUE if the copy succeeded and file sizes match.
+	 */
 	static function copyAttachment($source, $target)
 	{
 		if(file_exists($target)) return FALSE;
@@ -43,16 +66,30 @@ class XEAttachmentTransfer
 		return FALSE;
 	}
 
+	/**
+	 * @param int|string $srl File ID.
+	 * @param string $path New file to clean up if the database does not reference it.
+	 * @return void
+	 */
 	function created($srl, $path)
 	{
 		$this->created[$srl] = $path;
 	}
 
+	/**
+	 * @param int|string $srl File ID.
+	 * @param string $path Original file eligible for cleanup only after commit.
+	 * @return void
+	 */
 	function retired($srl, $path)
 	{
 		$this->retired[$srl] = $path;
 	}
 
+	/**
+	 * @param bool $committed Whether the transfer committed.
+	 * @return void
+	 */
 	function finish($committed)
 	{
 		if(!$committed && isset($this->undo))
@@ -104,7 +141,16 @@ class XEAttachmentTransfer
 		}
 	}
 
-	/** Both document and reply copies go through the installed file controller. */
+	/**
+	 * Both document and reply copies go through the installed file controller.
+	 *
+	 * @param object[] $files Source attachment records.
+	 * @param int|string $module_srl Destination module.
+	 * @param int|string $target_srl Destination document or comment.
+	 * @param array $paths Link replacements accumulated by reference.
+	 * @param bool $moving Preserve download counts and retire the originals.
+	 * @return object Result supporting toBool().
+	 */
 	function copyFiles($files, $module_srl, $target_srl, &$paths, $moving = FALSE)
 	{
 		if(!$files || !is_array($files)) return new BaseObject(-1, 'msg_file_not_found');
@@ -139,14 +185,25 @@ class XEAttachmentTransfer
 		return $this->storageResult($controller->setFilesValid($target_srl));
 	}
 
-	/** Legacy controllers may return nothing on success. */
+	/**
+	 * @param mixed $result Legacy controllers may return nothing on success.
+	 * @return object Result supporting toBool(). An explicit FALSE indicates failure.
+	 */
 	private function storageResult($result)
 	{
 		if($result === FALSE) return new BaseObject(-1, 'fail_to_move');
 		return is_object($result) && method_exists($result, 'toBool') ? $result : new BaseObject();
 	}
 
-	/** Rewrite only links for this attachment, including links in other replies. */
+	/**
+	 * Rewrite only links for this attachment, including links in other replies.
+	 *
+	 * @param array $paths Link replacements accumulated by reference.
+	 * @param object $file Original attachment.
+	 * @param int|string $module_srl Destination module.
+	 * @param BaseObject|null $replacement Insert result, or null to keep the file ID and SID.
+	 * @return void
+	 */
 	private function mapDownload(&$paths, $file, $module_srl, $replacement = NULL)
 	{
 		$model = getModel('file');
@@ -168,7 +225,14 @@ class XEAttachmentTransfer
 		}
 	}
 
-	/** Preserve comment file IDs, metadata and binary download URLs. */
+	/**
+	 * Preserve comment file IDs, metadata and binary download URLs.
+	 *
+	 * @param int|string $document_srl Parent document.
+	 * @param int|string $module_srl Destination module.
+	 * @param array $paths Shared document and comment link replacements, updated by reference.
+	 * @return BaseObject
+	 */
 	function moveCommentFiles($document_srl, $module_srl, &$paths)
 	{
 		$db = DB::getInstance();

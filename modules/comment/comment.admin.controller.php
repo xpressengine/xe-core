@@ -35,8 +35,11 @@ class commentAdminController extends comment
 	}
 
 	/**
-	 * Serialize a batch in document order. Keep notifications outside the
-	 * write transaction and in the original selection order.
+	 * Lock documents in order and recount before committing. The caller sends notifications afterwards.
+	 *
+	 * @param int[]|string[] $comment_srl_list Selected comment IDs.
+	 * @param int|string $will_publish Publication status (1 or 0).
+	 * @return BaseObject
 	 */
 	private function updatePublishedComments($comment_srl_list, $will_publish)
 	{
