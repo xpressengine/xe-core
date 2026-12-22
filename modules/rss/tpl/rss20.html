@@ -9,8 +9,8 @@
 		<pubDate>{$info->date}</pubDate>
 		<lastBuildDate>{$info->date}</lastBuildDate>
 		<generator>XpressEngine</generator>
-		<!--@if($info->feed_copyright)-->
-		<copyright><![CDATA[{$info->feed_copyright}]]></copyright>
+		<!--@if(isset($info->feed_copyright) && (string)$info->feed_copyright !== '')-->
+		<copyright>{htmlspecialchars($info->feed_copyright, ENT_NOQUOTES, 'UTF-8')|noescape}</copyright>
 		<!--@end-->
 		<!--@if($info->image)-->
 		<image>
