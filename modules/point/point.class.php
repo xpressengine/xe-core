@@ -7,7 +7,13 @@
  */
 class point extends ModuleObject
 {
-	/** An explicit zero disables post rewards for this module. */
+	/**
+	 * An explicit zero disables post rewards for this module.
+	 *
+	 * @param array|null $module_config Module overrides.
+	 * @param object $config Site defaults.
+	 * @return int|string
+	 */
 	protected function getDocumentReward($module_config, $config)
 	{
 		return isset($module_config['insert_document']) && $module_config['insert_document'] !== ''

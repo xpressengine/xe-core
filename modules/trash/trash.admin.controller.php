@@ -169,6 +169,11 @@ class trashAdminController extends trash
 		$this->setRedirectUrl($returnUrl);
 	}
 
+	/**
+	 * @param DB $db
+	 * @param int $level Transaction depth before the restore began.
+	 * @return void
+	 */
 	private function rollbackRestore($db, $level)
 	{
 		// A throwing restore hook may leave nested savepoints open.
@@ -179,6 +184,11 @@ class trashAdminController extends trash
 		}
 	}
 
+	/**
+	 * @param DB $db Connection holding the restore transaction.
+	 * @param int[]|string[] $ids Selected trash IDs in restore order.
+	 * @return BaseObject An error if any item is missing or cannot be restored or removed from the trash.
+	 */
 	private function restoreSelection($db, $ids)
 	{
 		// Recheck the complete selection on the writer before calling the first hook.
@@ -204,6 +214,10 @@ class trashAdminController extends trash
 		return new BaseObject();
 	}
 
+	/**
+	 * @param object $row Trash row with its serialized content.
+	 * @return BaseObject Restore result from the original module or a dispatch error.
+	 */
 	private function restoreItem($row)
 	{
 		$module = $row->origin_module ? $row->origin_module : 'document';
@@ -220,6 +234,10 @@ class trashAdminController extends trash
 		return $controller->restoreTrash($object);
 	}
 
+	/**
+	 * @param string[] $ids Trash IDs from the request.
+	 * @return BaseObject Contains the selected TrashVO objects on success. Missing IDs fail the entire selection.
+	 */
 	private function getSelectedTrash($ids)
 	{
 		$ids = array_unique($ids);

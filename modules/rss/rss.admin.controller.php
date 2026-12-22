@@ -7,6 +7,9 @@
  */
 class rssAdminController extends rss
 {
+	/** @var array|null Form settings and writer snapshot for the duration of setFeedConfig(). */
+	private $pendingFeed;
+
 	/**
 	 * Initialization
 	 *
@@ -92,9 +95,9 @@ class rssAdminController extends rss
 		$this->setRedirectUrl($returnUrl);
 	}
 
-	// Preserve the writer snapshot across the public setter, including extension overrides.
-	private $pendingFeed;
-
+	/**
+	 * @return BaseObject Query result from the primary, bypassing the configuration cache.
+	 */
 	private function readFeedConfig()
 	{
 		$db = DB::getInstance();
@@ -104,6 +107,10 @@ class rssAdminController extends rss
 		return $db->executeQuery('module.getModuleConfig', $args, null, 'master');
 	}
 
+	/**
+	 * @param object|null $config Submitted settings, or null to remove only the feed image.
+	 * @return BaseObject
+	 */
 	private function saveFeedForm($config)
 	{
 		$current = $this->readFeedConfig();
@@ -199,7 +206,12 @@ class rssAdminController extends rss
 		return $output;
 	}
 
-	/** Save the global feed settings without deleting the previous row first. */
+	/**
+	 * Save the global feed settings without deleting the previous row first.
+	 *
+	 * @param object $config Global feed settings.
+	 * @return BaseObject An error if the stored settings cannot be verified.
+	 */
 	function setFeedConfig($config)
 	{
 		$current = $this->pendingFeed && $this->pendingFeed[0] === $config

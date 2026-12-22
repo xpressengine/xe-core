@@ -135,6 +135,9 @@ class DB
 	private $transactionNestedLevel = 0;
 	private $transactionEndCallbacks = array();
 
+	/**
+	 * @return int Transaction nesting depth, or zero outside a transaction.
+	 */
 	function getTransactionLevel()
 	{
 		return $this->transactionNestedLevel;

@@ -76,6 +76,12 @@ class autoinstallAdminController extends autoinstall
 		return $this->applyCatalog($buff);
 	}
 
+	/**
+	 * Validate the full response before applying a catalog update.
+	 *
+	 * @param string|null $buff Catalog XML, or null if the request failed.
+	 * @return BaseObject
+	 */
 	protected function applyCatalog($buff)
 	{
 		$failure = new BaseObject(-1, 'msg_catalog_refresh_failed');
@@ -355,7 +361,12 @@ class autoinstallAdminController extends autoinstall
 		return new BaseObject();
 	}
 
-	/** Keep cached categories on incremental updates. Prune stale rows last. */
+	/**
+	 * Keep cached categories on incremental updates. Prune stale rows last.
+	 *
+	 * @param object $xmlDoc Parsed catalog response.
+	 * @return BaseObject
+	 */
 	function updateCategory(&$xmlDoc)
 	{
 		if(!isset($xmlDoc->response->categorylist->item)) return new BaseObject();
@@ -410,6 +421,10 @@ class autoinstallAdminController extends autoinstall
 		return $output;
 	}
 
+	/**
+	 * @param int[]|string[] $ids Category IDs to remove.
+	 * @return BaseObject
+	 */
 	private function deleteCategories($ids)
 	{
 		$args = new stdClass();
