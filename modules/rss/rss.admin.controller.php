@@ -33,6 +33,12 @@ class rssAdminController extends rss
 			return new BaseObject(-1, 'msg_invalid_request');
 		}
 
+		if(Context::getInstance()->isUploadRejected('image'))
+		{
+			Context::loadLang(_XE_PATH_ . 'modules/file/lang');
+			return new BaseObject(-1, 'msg_file_upload_error');
+		}
+
 		$output = $this->saveFeedForm($config);
 		if(!$output->toBool()) return $output;
 
@@ -130,14 +136,13 @@ class rssAdminController extends rss
 		else
 		{
 			$file = isset($config->image) ? $config->image : null;
-			// A rejected upload may already have been discarded by Context.
 			// Only the dedicated image delete action can clear the reference.
 			unset($config->del_image);
 			$config->image = $old_image;
 			if($file && (!isset($file['error']) || $file['error'] != UPLOAD_ERR_NO_FILE))
 			{
 				if(empty($file['tmp_name']) || !empty($file['error']) || !is_uploaded_file($file['tmp_name'])
-					|| !checkUploadedFile($file['tmp_name']) || !preg_match('/\.(jpg|jpeg|gif|png)$/i', $file['name'], $ext))
+					|| !checkUploadedFile($file['tmp_name'], $file['name']) || !preg_match('/\.(jpg|jpeg|gif|png)$/i', $file['name'], $ext))
 				{
 					return new BaseObject(-1, 'msg_rss_invalid_image_format');
 				}
