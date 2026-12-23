@@ -521,9 +521,33 @@ class FileHandler
 	 */
 	function getRemoteResource($url, $body = null, $timeout = 3, $method = 'GET', $content_type = null, $headers = array(), $cookies = array(), $post_data = array(), $request_config = array())
 	{
+		return self::requestRemoteResource($url, $body, $timeout, $method, $content_type, $headers, $cookies,
+			$post_data, $request_config, NULL);
+	}
+
+	/**
+	 * Keep only the download started by getRemoteFile() across redirects.
+	 * Caller-supplied observers and other options belong to the original request.
+	 *
+	 * @param HTTP_Request2_Observer_Download|null $download File target or NULL for a resource request.
+	 * @return string|bool|null Response body, TRUE for unbuffered success, or NULL on failure.
+	 */
+	private static function requestRemoteResource($url, $body, $timeout, $method, $content_type, $headers,
+		$cookies, $post_data, $request_config, $download)
+	{
+		if($download !== NULL)
+		{
+			$request_config['store_body'] = false;
+			$request_config['observers'][] = $download;
+		}
+
 		require_once(_XE_PATH_ . 'libs/idna_convert/idna_convert.class.php');
 		$IDN = new idna_convert(array('idn_version' => 2008));
-		$url = $IDN->encode($url);
+		// Encode the host only. Net_URL2 handles the path and query separately.
+		if(preg_match('~^([a-z][a-z0-9+.-]*://(?:[^/?#@]*@)?)([^:/?#@\[\]]+)~i', $url, $parts))
+		{
+			$url = substr_replace($url, $IDN->encode($parts[2]), strlen($parts[1]), strlen($parts[2]));
+		}
 
 		try
 		{
@@ -640,7 +664,8 @@ class FileHandler
 
 			if($code > 300 && $code < 399 && $header['location'])
 			{
-				return self::getRemoteResource($header['location'], $body, $timeout, $method, $content_type, $headers, $cookies, $post_data);
+				return self::requestRemoteResource($header['location'], $body, $timeout, $method, $content_type,
+					$headers, $cookies, $post_data, array(), $download);
 			}
 
 			if($code != 200)
@@ -683,11 +708,11 @@ class FileHandler
 		requirePear();
 		require_once('HTTP/Request2/Observer/Download.php');
 		
-		$request_config['store_body'] = false;
-		$request_config['observers'][] = new HTTP_Request2_Observer_Download($target_filename);
+		$download = new HTTP_Request2_Observer_Download($target_filename);
 		try
 		{
-			$result = self::getRemoteResource($url, $body, $timeout, $method, $content_type, $headers, $cookies, $post_data, $request_config);
+			$result = self::requestRemoteResource($url, $body, $timeout, $method, $content_type, $headers,
+				$cookies, $post_data, $request_config, $download);
 			self::clearStatCache($target_filename);
 			self::invalidateOpcache($target_filename);
 		}

@@ -132,16 +132,47 @@ class pageView extends page
 	 */
 	function getHtmlPage($path, $caching_interval, $cache_file)
 	{
-		// Verify cache
-		if($caching_interval > 0 && file_exists($cache_file) && filemtime($cache_file) + $caching_interval*60 > $_SERVER['REQUEST_TIME'])
+		// Only reuse a successful response for this exact source and page variant.
+		$cache_file = FileHandler::getRealPath($cache_file);
+		$directory = dirname($cache_file);
+		$slot = basename($cache_file, '.cache.php');
+		$cache_file = $directory . '/' . $slot . '.remote.' . hash('sha256', $path) . '.cache.php';
+		$content = $this->readRemotePage($cache_file, $caching_interval);
+
+		if($content === FALSE)
 		{
-			$content = FileHandler::readFile($cache_file);
+			// A single writer per page variant. Never wait for another HTTP request.
+			$lock = FileHandler::makeDir($directory) ? @fopen($directory . '/remote.' . $slot . '.lock', 'c') : FALSE;
+			$busy = 0;
+			$writer = $lock && @flock($lock, LOCK_EX | LOCK_NB, $busy);
+			if($writer || $busy)
+			{
+				// Recheck freshness after locking. Only a competing reader may reuse expired content here.
+				FileHandler::clearStatCache($cache_file);
+				$content = $this->readRemotePage($cache_file, $caching_interval, $busy);
+			}
+			if($content === FALSE)
+			{
+				$content = FileHandler::getRemoteResource($path);
+				if(!is_string($content))
+				{
+					$content = $this->readRemotePage($cache_file, $caching_interval, TRUE);
+				}
+				elseif($writer)
+				{
+					$this->saveRemotePage($cache_file, $content);
+				}
+			}
+			if($lock)
+			{
+				fclose($lock);
+			}
+			if($content === FALSE)
+			{
+				return htmlspecialchars(Context::getLang('msg_external_page_unavailable'), ENT_COMPAT, 'UTF-8');
+			}
 		}
-		else
-		{
-			FileHandler::getRemoteFile($path, $cache_file);
-			$content = FileHandler::readFile($cache_file);
-		}
+
 		// Create opage controller
 		$oPageController = getController('page');
 		// change url of image, css, javascript and so on if the page is from external server
@@ -163,6 +194,44 @@ class pageView extends page
 		if(!$body_script) $body_script = $content;
 
 		return $content;
+	}
+
+	/**
+	 * Read a successful response for this source only when caching is enabled.
+	 */
+	private function readRemotePage($cache_file, $caching_interval, $allow_expired = FALSE)
+	{
+		if($caching_interval <= 0 || !is_file($cache_file))
+		{
+			return FALSE;
+		}
+		if(!$allow_expired && @filemtime($cache_file) + $caching_interval * 60 <= $_SERVER['REQUEST_TIME'])
+		{
+			return FALSE;
+		}
+		return @file_get_contents($cache_file);
+	}
+
+	/**
+	 * Replace the previous response only after a complete write on the same filesystem.
+	 */
+	private function saveRemotePage($cache_file, $content)
+	{
+		$directory = dirname($cache_file);
+		$temp = @tempnam($directory, 'opage');
+		if($temp === FALSE)
+		{
+			return;
+		}
+
+		// tempnam() can fall back to the system temporary directory.
+		if(realpath(dirname($temp)) !== realpath($directory)
+			|| @file_put_contents($temp, $content) !== strlen($content)
+			|| !@chmod($temp, 0644)
+			|| !FileHandler::rename($temp, $cache_file))
+		{
+			FileHandler::removeFile($temp);
+		}
 	}
 
 	/**

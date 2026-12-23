@@ -263,12 +263,24 @@ class pageAdminController extends page
 		$oWidgetController = getController('widget');
 		$oWidgetController->recompileWidget($content);
 
+		$expiry_failed = FALSE;
 		if($module_info->page_type == 'WIDGET' || $module_info->page_type == 'OUTSIDE')
 		{
 			$path = _XE_PATH_ . 'files/cache/' . ($module_info->page_type == 'OUTSIDE' ? 'opage/' : 'page/');
 			$prefix = (int)$module_info->module_srl . '.';
 			foreach(FileHandler::readDir($path, '/^' . preg_quote($prefix, '/') . '/') as $suffix)
 			{
+				// Force a refresh but retain the last successful remote response on failure.
+				if($module_info->page_type == 'OUTSIDE'
+					&& preg_match('/\.remote\.[a-f0-9]{64}\.cache\.php$/', $suffix))
+				{
+					$file = $path . $prefix . $suffix;
+					if(is_file($file) && !@touch($file, 1))
+					{
+						$expiry_failed = TRUE;
+					}
+					continue;
+				}
 				FileHandler::removeFile($path . $prefix . $suffix);
 			}
 		}
@@ -279,6 +291,11 @@ class pageAdminController extends page
 			$object_key = 'mid_info:' . $module_info->module_srl;
 			$cache_key = $oCacheHandler->getGroupKey('site_and_module', $object_key);
 			$oCacheHandler->delete($cache_key);
+		}
+
+		if($expiry_failed)
+		{
+			return new BaseObject(-1, 'msg_external_page_expiry_failed');
 		}
 	}
 
