@@ -57,9 +57,9 @@ class content extends WidgetHandler
 		{
 			$args->rss_urls = array();
 			$rss_urls = array_unique(array($args->rss_url0,$args->rss_url1,$args->rss_url2,$args->rss_url3,$args->rss_url4));
-			for($i=0,$c=count($rss_urls);$i<$c;$i++)
+			foreach($rss_urls as $url)
 			{
-				if($rss_urls[$i]) $args->rss_urls[] = $rss_urls[$i];
+				if($url) $args->rss_urls[] = $url;
 			}
 			// Get module information after listing module_srls if the module is not RSS
 		}
@@ -334,11 +334,12 @@ class content extends WidgetHandler
 			$attribute = $oDocument->getObjectVars();
 			$browser_title = $args->module_srls_info[$attribute->module_srl]->browser_title;
 			$domain = $args->module_srls_info[$attribute->module_srl]->domain;
-			$category = $category_lists[$attribute->module_srl]->text;
+			$category = isset($category_lists[$attribute->module_srl][$attribute->category_srl])
+				? $category_lists[$attribute->module_srl][$attribute->category_srl]->title : NULL;
 			$content = $oDocument->getSummary($args->content_cut_size);
 			$url = sprintf("%s#%s",$oDocument->getPermanentUrl() ,$oDocument->getCommentCount());
 			$thumbnail = $oDocument->getThumbnail($args->thumbnail_width,$args->thumbnail_height,$args->thumbnail_type);
-			$extra_images = $oDocument->printExtraImages($args->duration_new);
+			$extra_images = $oDocument->printExtraImages($args->duration_new * 60 * 60);
 
 			$content_item = new contentItem($browser_title);
 			$content_item->adds($attribute);

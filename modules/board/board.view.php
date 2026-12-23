@@ -515,6 +515,12 @@ class boardView extends board
 			$args->order_type = $this->module_info->order_type?$this->module_info->order_type:'asc';
 		}
 
+		// Compute the document position with the same page size as the filtered list.
+		if($args->category_srl || $args->search_keyword || ($args->search_target === 'title' && $args->search_keyword === '0'))
+		{
+			$args->list_count = $this->search_list_count > 0 ? $this->search_list_count : 20;
+		}
+
 		// set the current page of documents
 		$document_srl = Context::get('document_srl');
 		if(!$args->page && $document_srl)
@@ -526,12 +532,6 @@ class boardView extends board
 				Context::set('page', $page);
 				$args->page = $page;
 			}
-		}
-
-		// setup the list count to be serach list count, if the category or search keyword has been set
-		if($args->category_srl || $args->search_keyword)
-		{
-			$args->list_count = $this->search_list_count;
 		}
 
 		// if the consultation function is enabled,  the get the logged user information

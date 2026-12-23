@@ -195,27 +195,11 @@ class counterModel extends counter
 
 			case 'week' :
 				$time = strtotime($selected_date);
-				$w = date("D");
-
-				while(date("D", $time) != "Sun")
+				// Walk local calendar dates, including weeks with a daylight saving change.
+				$sunday = strtotime('-' . date('w', $time) . ' days', $time);
+				for($i = 0; $i < 7; $i++)
 				{
-					$time += 60 * 60 * 24;
-				}
-
-				$time -= 60 * 60 * 24;
-
-				while(date("D", $time) != "Sun")
-				{
-					$thisWeek[] = date("Ymd", $time);
-					$time -= 60 * 60 * 24;
-				}
-
-				$thisWeek[] = date("Ymd", $time);
-
-				asort($thisWeek);
-
-				foreach($thisWeek as $day)
-				{
+					$day = date('Ymd', strtotime('+' . $i . ' days', $sunday));
 					$args = new stdClass();
 					$args->start_date = $day;
 					$args->end_date = $day;
