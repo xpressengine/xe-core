@@ -94,6 +94,7 @@ class XEAttachmentTransfer
 	{
 		if(!$committed && isset($this->undo))
 		{
+			$restored = array();
 			while($step = array_pop($this->undo))
 			{
 				$result = executeQuery($step[0], $step[1]);
@@ -103,6 +104,15 @@ class XEAttachmentTransfer
 					// Keep both copies if restoration cannot be confirmed.
 					return;
 				}
+				if($step[0] === 'file.insertFile' || $step[0] === 'file.deleteFile')
+				{
+					$restored[$step[1]->upload_target_srl] = TRUE;
+				}
+			}
+			// Rollback callbacks run in reverse order, before MyISAM rows are restored here.
+			foreach($restored as $target => $unused)
+			{
+				documentItem::refreshAttachmentState($target);
 			}
 			foreach($this->categories as $category_srl => $module_srl)
 			{
