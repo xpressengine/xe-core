@@ -947,6 +947,11 @@ class fileController extends file
 			$this->finishImmediateDeletes($immediate);
 			throw $e;
 		}
+		catch(Throwable $e)
+		{
+			$this->finishImmediateDeletes($immediate);
+			throw $e;
+		}
 		$this->finishImmediateDeletes($immediate);
 
 		return $result;
@@ -1110,6 +1115,14 @@ class fileController extends file
 			$output = executeQuery('file.deleteFiles', $args);
 		}
 		catch(Exception $e)
+		{
+			if($owner)
+			{
+				$this->finishBatchDelete($upload_target_srl);
+			}
+			throw $e;
+		}
+		catch(Throwable $e)
 		{
 			if($owner)
 			{

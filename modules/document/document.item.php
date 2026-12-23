@@ -822,6 +822,11 @@ class documentItem extends BaseObject
 		if(isset($GLOBALS['XE_DOCUMENT_LIST'][$target]))
 		{
 			$document = $GLOBALS['XE_DOCUMENT_LIST'][$target];
+			// setDocument() can reuse the indexed object for a different document.
+			if((string)$document->document_srl !== (string)$target)
+			{
+				return;
+			}
 			$document->uploadedFiles = array();
 			$db = DB::getInstance();
 			$args = new stdClass();
