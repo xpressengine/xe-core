@@ -971,13 +971,18 @@ class ModuleHandler extends Handler
 	}
 
 	/**
-	 * Do not retain passwords, including those entered in plain text by an administrator.
+	 * Keep form metadata out of the values to restore and remove nested passwords.
 	 *
 	 * @param array $fields Submitted or previously stored form fields.
+	 * @param bool $nested Whether these are fields inside an array.
 	 * @return array Fields that can be restored after a validation error.
 	 */
-	private function _filterInputError($fields)
+	private function _filterInputError($fields, $nested = FALSE)
 	{
+		if(!$nested)
+		{
+			unset($fields['xe_validator_id'], $fields['ruleset']);
+		}
 		foreach($fields as $key => $value)
 		{
 			if(preg_match('/(?:^|_)(?:password|passwd|pwd)(?:[0-9]+|_(?:confirm|check|again))?$/iD', $key))
@@ -986,7 +991,7 @@ class ModuleHandler extends Handler
 			}
 			elseif(is_array($value))
 			{
-				$fields[$key] = $this->_filterInputError($value);
+				$fields[$key] = $this->_filterInputError($value, TRUE);
 			}
 		}
 		return $fields;

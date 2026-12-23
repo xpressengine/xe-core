@@ -193,13 +193,7 @@ class HTMLDisplayHandler
 
 		if(is_array(Context::get('INPUT_ERROR')))
 		{
-			$INPUT_ERROR = Context::get('INPUT_ERROR');
-			$keys = array_keys($INPUT_ERROR);
-			$keys = '(' . implode('|', $keys) . ')';
-
-			$output = preg_replace_callback('@(<input)([^>]*?)\sname="' . $keys . '"([^>]*?)/?>@is', array(&$this, '_preserveValue'), $output);
-			$output = preg_replace_callback('@<select[^>]*\sname="' . $keys . '".+</select>@isU', array(&$this, '_preserveSelectValue'), $output);
-			$output = preg_replace_callback('@<textarea[^>]*\sname="' . $keys . '".+</textarea>@isU', array(&$this, '_preserveTextAreaValue'), $output);
+			$output = $this->_restoreInputValues($output, Context::get('INPUT_ERROR'), Context::get('XE_VALIDATOR_ID'));
 		}
 
 		if(__DEBUG__ == 3)
@@ -234,6 +228,55 @@ class HTMLDisplayHandler
 		// replace the user-defined-language
 		$oModuleController = getController('module');
 		$oModuleController->replaceDefinedLangCode($output);
+	}
+
+	/**
+	 * Restore values only in the submitted form when the skin supplies a validator ID.
+	 *
+	 * @param string $output Rendered page.
+	 * @param array $fields Values to restore.
+	 * @param string|null $validator_id ID of the form that reported the error.
+	 * @return string Page with restored form fields.
+	 */
+	private function _restoreInputValues($output, $fields, $validator_id)
+	{
+		$html = $output;
+		$offset = 0;
+		if(is_scalar($validator_id) && (string)$validator_id !== '')
+		{
+			// A different form on the same page may have identically named inputs.
+			if(!preg_match_all('@<form\b[^>]*>.*?</form\s*>@is', $output, $forms, PREG_OFFSET_CAPTURE))
+			{
+				return $output;
+			}
+			$match = NULL;
+			foreach($forms[0] as $form)
+			{
+				if(preg_match('@<input\b[^>]*\sname\s*=\s*(["\'])xe_validator_id\1[^>]*>@i', $form[0], $input)
+					&& preg_match('@\svalue\s*=\s*(["\'])(.*?)\1@is', $input[0], $value)
+					&& html_entity_decode($value[2], ENT_QUOTES, 'UTF-8') === (string)$validator_id)
+				{
+					// A duplicate ID cannot identify the submitted form.
+					if($match !== NULL)
+					{
+						return $output;
+					}
+					$match = $form;
+				}
+			}
+			if($match === NULL)
+			{
+				return $output;
+			}
+			list($html, $offset) = $match;
+		}
+
+		$length = strlen($html);
+		$keys = '(' . implode('|', array_keys($fields)) . ')';
+		$html = preg_replace_callback('@(<input)([^>]*?)\sname="' . $keys . '"([^>]*?)/?>@is', array(&$this, '_preserveValue'), $html);
+		$html = preg_replace_callback('@<select[^>]*\sname="' . $keys . '".+</select>@isU', array(&$this, '_preserveSelectValue'), $html);
+		$html = preg_replace_callback('@<textarea[^>]*\sname="' . $keys . '".+</textarea>@isU', array(&$this, '_preserveTextAreaValue'), $html);
+		return substr_replace($output, $html, $offset, $length);
 	}
 
 	/**
