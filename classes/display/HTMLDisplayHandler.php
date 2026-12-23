@@ -272,10 +272,28 @@ class HTMLDisplayHandler
 		}
 
 		$length = strlen($html);
-		$keys = '(' . implode('|', array_keys($fields)) . ')';
+		// Restore field names literally, including punctuation used by custom forms.
+		$keys = array();
+		foreach($fields as $name => $value)
+		{
+			$keys[] = preg_quote((string)$name, '@');
+		}
+		$keys = '(' . implode('|', $keys) . ')';
 		$html = preg_replace_callback('@(<input)([^>]*?)\sname="' . $keys . '"([^>]*?)/?>@is', array(&$this, '_preserveValue'), $html);
+		if($html === NULL)
+		{
+			return $output;
+		}
 		$html = preg_replace_callback('@<select[^>]*\sname="' . $keys . '".+</select>@isU', array(&$this, '_preserveSelectValue'), $html);
+		if($html === NULL)
+		{
+			return $output;
+		}
 		$html = preg_replace_callback('@<textarea[^>]*\sname="' . $keys . '".+</textarea>@isU', array(&$this, '_preserveTextAreaValue'), $html);
+		if($html === NULL)
+		{
+			return $output;
+		}
 		return substr_replace($output, $html, $offset, $length);
 	}
 
