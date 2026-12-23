@@ -1307,6 +1307,13 @@ class documentModel extends document
 			else
 				$sortIndex = 'list_order';
 		}
+
+		// An existing extra variable named nick_name takes precedence.
+		if(isset($obj->sort_by_nick_name) && $obj->sort_by_nick_name === TRUE
+			&& !$isExtraVars && $obj->sort_index === 'nick_name')
+		{
+			$sortIndex = 'nick_name';
+		}
 		$returnObj = new stdClass();
 		$returnObj->sort_index = $sortIndex;
 		$returnObj->isExtraVars = $isExtraVars;

@@ -510,6 +510,10 @@ class boardView extends board
 		{
 			$args->sort_index = $this->module_info->order_target?$this->module_info->order_target:'list_order';
 		}
+		if($args->sort_index === 'nick_name')
+		{
+			$args->sort_by_nick_name = TRUE;
+		}
 		if(!in_array($args->order_type, array('asc','desc')))
 		{
 			$args->order_type = $this->module_info->order_type?$this->module_info->order_type:'asc';
