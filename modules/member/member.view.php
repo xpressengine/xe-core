@@ -428,9 +428,25 @@ class memberView extends member
 			Context::set('XE_VALIDATOR_MESSAGE', $XE_VALIDATOR_MESSAGE . $config->limit_day_description);
 
 		if($XE_VALIDATOR_ERROR < -10 && $XE_VALIDATOR_ERROR > -21)
-			Context::set('referer_url', getUrl('')); 
+		{
+			Context::set('referer_url', getUrl(''));
+		}
 		else
-			Context::set('referer_url', htmlspecialchars($_SERVER['HTTP_REFERER'], ENT_COMPAT | ENT_HTML401, 'UTF-8', false));
+		{
+			$referer_url = isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : '';
+			$site = Context::get('site_module_info');
+			if($referer_url && !empty($site->site_srl) && !isSiteID($site->domain))
+			{
+				// Keep local front controller links on the registered site, including the installation path.
+				$site_url = Context::getRequestUri(FOLLOW_REQUEST_SSL, $site->domain);
+				if($site_url === Context::getRequestUri() &&
+					(strpos($referer_url, $site_url . '?') === 0 || strpos($referer_url, $site_url . 'index.php?') === 0))
+				{
+					$referer_url = getScriptPath() . substr($referer_url, strlen($site_url));
+				}
+			}
+			Context::set('referer_url', htmlspecialchars($referer_url, ENT_COMPAT | ENT_HTML401, 'UTF-8', false));
+		}
 
 		// Set a template file
 		$this->setTemplateFile('login_form');
