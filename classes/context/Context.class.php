@@ -139,6 +139,10 @@ class Context
 	 * @var bool TRUE if attached file exists
 	 */
 	public $is_uploaded = FALSE;
+
+	/** @var array Field names of rejected uploads in this request. */
+	private $rejected_uploads = array();
+
 	/**
 	 * Pattern for request vars check
 	 * @var array
@@ -1499,6 +1503,17 @@ class Context
 	}
 
 	/**
+	 * Distinguish a rejected upload from an empty file input.
+	 *
+	 * @param string $key File field name.
+	 * @return bool Whether a selected file was rejected.
+	 */
+	public function isUploadRejected($key)
+	{
+		return isset($this->rejected_uploads[$key]);
+	}
+
+	/**
 	 * Handle uploaded file
 	 *
 	 * @return void
@@ -1518,6 +1533,10 @@ class Context
 			{
 				if(!UploadFileFilter::check($tmp_name, $val['name']))
 				{
+					if($val['error'] != UPLOAD_ERR_NO_FILE)
+					{
+						$this->rejected_uploads[$key] = TRUE;
+					}
 					unset($_FILES[$key]);
 					continue;
 				}
@@ -1533,6 +1552,10 @@ class Context
 					if(!UploadFileFilter::check($val['tmp_name'][$i], $val['name'][$i]))
 					{
 						$files = array();
+						if(array_diff($val['error'], array(UPLOAD_ERR_NO_FILE)))
+						{
+							$this->rejected_uploads[$key] = TRUE;
+						}
 						unset($_FILES[$key]);
 						break;
 					}
