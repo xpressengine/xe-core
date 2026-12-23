@@ -16,8 +16,10 @@ class comment extends ModuleObject
 	protected static $comment_count_read;
 
 	/**
-	 * Top-level writers take the parent lock before their first consistent
-	 * read. A caller's transaction may already have a REPEATABLE READ snapshot.
+	 * Top-level writers lock the parent before their first consistent read.
+	 *
+	 * @param DB $oDB
+	 * @return bool TRUE if the caller already had a transaction and may have an older read snapshot.
 	 */
 	protected function beginCommentWrite($oDB)
 	{
@@ -27,8 +29,11 @@ class comment extends ModuleObject
 	}
 
 	/**
-	 * Acquire the parent before changing any comment or approval row. Deleting
-	 * orphaned comments is still allowed when their document is in the trash.
+	 * Lock the parent before changing any comment or approval row.
+	 *
+	 * @param int|string $document_srl
+	 * @param bool $allow_missing Allow removal of orphaned comments while the document is in the trash.
+	 * @return BaseObject The document row may be absent on success when $allow_missing is TRUE.
 	 */
 	protected function lockCommentDocument($document_srl, $allow_missing = FALSE)
 	{
@@ -42,7 +47,11 @@ class comment extends ModuleObject
 		return $result;
 	}
 
-	/** Read a document's count while the caller holds its parent row lock. */
+	/**
+	 * @param object $document Parent row locked by the caller.
+	 * @param bool $current_read Use a locking read to avoid an older snapshot.
+	 * @return int|null Null if the count could not be read.
+	 */
 	public static function countForLockedDocument($document, $current_read = TRUE)
 	{
 		$model = getModel('comment');
@@ -66,7 +75,13 @@ class comment extends ModuleObject
 		return $count;
 	}
 
-	/** Recount from the primary while holding the parent lock. */
+	/**
+	 * @param object $document Parent row locked by the caller.
+	 * @param string|null $last_updater Nickname recorded on insertion.
+	 * @param bool $inserted Update the document order and last updater.
+	 * @param bool $current_read Use a locking read to avoid an older snapshot.
+	 * @return BaseObject
+	 */
 	protected function refreshCommentCount($document, $last_updater = NULL, $inserted = FALSE, $current_read = TRUE)
 	{
 		$count = self::countForLockedDocument($document, $current_read);

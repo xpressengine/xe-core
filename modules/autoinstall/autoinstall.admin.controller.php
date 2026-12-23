@@ -50,7 +50,8 @@ class autoinstallAdminController extends autoinstall
 	 */
 	function procAutoinstallAdminUpdateinfo()
 	{
-		$this->_updateinfo();
+		$output = $this->_updateinfo();
+		if(!$output->toBool()) return $output;
 		$this->setMessage("success_updated", 'update');
 		$this->setRedirectUrl(Context::get('error_return_url'));
 	}
@@ -58,7 +59,7 @@ class autoinstallAdminController extends autoinstall
 	/**
 	 * Update easy install information
 	 *
-	 * @return void
+	 * @return BaseObject
 	 */
 	function _updateinfo()
 	{
@@ -72,26 +73,113 @@ class autoinstallAdminController extends autoinstall
 		$params["act"] = "getResourceapiUpdate";
 		$body = XmlGenerater::generate($params);
 		$buff = FileHandler::getRemoteResource(_XE_DOWNLOAD_SERVER_, $body, 3, "POST", "application/xml");
+		return $this->applyCatalog($buff);
+	}
+
+	/**
+	 * Validate the full response before applying a catalog update.
+	 *
+	 * @param string|null $buff Catalog XML, or null if the request failed.
+	 * @return BaseObject
+	 */
+	protected function applyCatalog($buff)
+	{
+		$failure = new BaseObject(-1, 'msg_catalog_refresh_failed');
+		if(!is_string($buff) || trim($buff) === '') return $failure;
+
+		// XmlParser can return a partial tree for an interrupted transfer.
+		$parser = xml_parser_create('UTF-8');
+		$complete = xml_parse($parser, $buff, TRUE);
+		xml_parser_free($parser);
+		if(!$complete) return $failure;
+
 		$xml = new XmlParser();
 		$xmlDoc = $xml->parse($buff);
-		$this->updateCategory($xmlDoc);
-		$this->updatePackages($xmlDoc);
-		$this->checkInstalled();
+		if(!isset($xmlDoc->response) || !is_object($xmlDoc->response)) return $failure;
+		$response = $xmlDoc->response;
+		if(isset($response->error) && trim($response->error->body) !== '0') return $failure;
+		if(!isset($response->packages) && !isset($response->categorylist->item)) return $failure;
 
+		$fields = array(
+			'categorylist' => array('category_srl', 'parent_srl', 'title'),
+			'packages' => array('package_srl', 'updatedate', 'latest_item_srl', 'path', 'version', 'have_instance')
+		);
+		foreach($fields as $name => $required)
+		{
+			if(!isset($response->{$name})) continue;
+			$list = $response->{$name};
+			if(!is_object($list)) return $failure;
+			if(!isset($list->item)) continue;
+			$items = is_array($list->item) ? $list->item : array($list->item);
+			// The official feed reissues paths under different IDs. Keep feed order.
+			$seen = array();
+			foreach($items as $item)
+			{
+				foreach($required as $field)
+				{
+					if(!isset($item->{$field}->body) || trim($item->{$field}->body) === '') return $failure;
+				}
+				$id = $item->{$required[0]}->body;
+				if(!ctype_digit($id) || isset($seen[$id])) return $failure;
+				$seen[$id] = TRUE;
+				if($name === 'categorylist')
+				{
+					if(!ctype_digit($item->parent_srl->body) || mb_strlen($item->title->body, 'UTF-8') > 250) return $failure;
+					continue;
+				}
+				$path = $item->path->body;
+				if(mb_strlen($path, 'UTF-8') > 250
+					|| mb_strlen($item->version->body, 'UTF-8') > 255 || strlen($item->have_instance->body) !== 1
+					|| !ctype_digit($item->latest_item_srl->body)
+					|| (isset($item->category_srl) && !ctype_digit($item->category_srl->body))) return $failure;
+			}
+		}
+
+		$db = DB::getInstance();
+		$level = $db->getTransactionLevel();
+		$db->begin();
+		if($db->getTransactionLevel() !== $level + 1) return $failure;
+		try
+		{
+			$output = $this->updatePackages($xmlDoc);
+			if($output->toBool()) $output = $this->checkInstalled();
+			if($output->toBool()) $output = $this->updateCategory($xmlDoc);
+			if($output->toBool()) $db->commit();
+		}
+		catch(Exception $e)
+		{
+			if($db->getTransactionLevel() > $level) $db->rollback();
+			return $failure;
+		}
+		catch(Throwable $e)
+		{
+			if($db->getTransactionLevel() > $level) $db->rollback();
+			throw $e;
+		}
+		if($db->getTransactionLevel() > $level)
+		{
+			$db->rollback();
+			return $failure;
+		}
+		if(!$output->toBool()) return $failure;
 		$oAdminController = getAdminController('admin');
-		$output = $oAdminController->cleanFavorite();
+		return $oAdminController->cleanFavorite();
 	}
 
 	/**
 	 * Update installed package information
 	 *
-	 * @return void
+	 * @return BaseObject
 	 */
 	function checkInstalled()
 	{
-		executeQuery("autoinstall.deleteInstalledPackage");
+		$db = DB::getInstance();
+		$output = $db->executeQuery('autoinstall.getPackages', NULL, NULL, 'master');
+		if(!$output->toBool()) return $output;
+		$packages = $output->data ? (is_array($output->data) ? $output->data : array($output->data)) : array();
+		$output = executeQuery("autoinstall.deleteInstalledPackage");
+		if(!$output->toBool()) return $output;
 		$oModel = getModel('autoinstall');
-		$packages = $oModel->getPackages();
 		foreach($packages as $package)
 		{
 			$real_path = FileHandler::getRealPath($package->path);
@@ -168,7 +256,9 @@ class autoinstallAdminController extends autoinstall
 			}
 
 			$output = executeQuery("autoinstall.insertInstalledPackage", $args);
+			if(!$output->toBool()) return $output;
 		}
+		return new BaseObject();
 	}
 
 	/**
@@ -223,9 +313,8 @@ class autoinstallAdminController extends autoinstall
 			}
 		}
 
-		$this->_updateinfo();
-
-		$this->setMessage('success_installed', 'update');
+		$refresh = $this->_updateinfo();
+		$this->setMessage($refresh->toBool() ? 'success_installed' : 'msg_installed_refresh_failed', 'update');
 
 		if(Context::get('return_url'))
 		{
@@ -241,67 +330,106 @@ class autoinstallAdminController extends autoinstall
 	 * Update package informations using recieved data from server
 	 *
 	 * @param object $xmlDoc Recieved data
-	 * @return void
+	 * @return BaseObject
 	 */
 	function updatePackages(&$xmlDoc)
 	{
-		$oModel = getModel('autoinstall');
-		if(!$xmlDoc->response->packages->item)
-		{
-			return;
-		}
-		if(!is_array($xmlDoc->response->packages->item))
-		{
-			$xmlDoc->response->packages->item = array($xmlDoc->response->packages->item);
-		}
+		if(!isset($xmlDoc->response->packages->item)) return new BaseObject();
+		$items = $xmlDoc->response->packages->item;
+		$db = DB::getInstance();
 		$targets = array('package_srl', 'updatedate', 'latest_item_srl', 'path', 'version', 'category_srl', 'have_instance');
-		foreach($xmlDoc->response->packages->item as $item)
+		foreach(is_array($items) ? $items : array($items) as $item)
 		{
 			$args = new stdClass();
 			foreach($targets as $target)
 			{
-				$args->{$target} = $item->{$target}->body;
+				if(isset($item->{$target}->body)) $args->{$target} = $item->{$target}->body;
 			}
-			if($oModel->getPackage($args->package_srl))
+			$output = $db->executeQuery('autoinstall.getPackage', $args, NULL, 'master');
+			if(!$output->toBool()) return $output;
+			$query = 'autoinstall.updatePackage';
+			if(!$output->data)
 			{
-				$output = executeQuery("autoinstall.updatePackage", $args);
+				// A package can be reissued with the same unique path and a new number.
+				$output = $db->executeQuery('autoinstall.getPackageSrlByPath', $args, NULL, 'master');
+				if(!$output->toBool()) return $output;
+				$query = $output->data ? 'autoinstall.updatePackageByPath' : 'autoinstall.insertPackage';
 			}
-			else
-			{
-				$output = executeQuery("autoinstall.insertPackage", $args);
-				if(!$output->toBool())
-				{
-					$output = executeQuery("autoinstall.deletePackage", $args);
-					$output = executeQuery("autoinstall.insertPackage", $args);
-				}
-			}
+			$output = executeQuery($query, $args);
+			if(!$output->toBool()) return $output;
 		}
+		return new BaseObject();
 	}
 
 	/**
-	 * Update category using recived data from server.
+	 * Keep cached categories on incremental updates. Prune stale rows last.
 	 *
-	 * @param object $xmlDoc Recived data
-	 * @return void
+	 * @param object $xmlDoc Parsed catalog response.
+	 * @return BaseObject
 	 */
 	function updateCategory(&$xmlDoc)
 	{
-		executeQuery("autoinstall.deleteCategory");
-		$oModel = getModel('autoinstall');
-		if(!is_array($xmlDoc->response->categorylist->item))
+		if(!isset($xmlDoc->response->categorylist->item)) return new BaseObject();
+		$items = $xmlDoc->response->categorylist->item;
+		$db = DB::getInstance();
+		$output = $db->executeQuery('autoinstall.getCategories', NULL, NULL, 'master_for_update');
+		if(!$output->toBool()) return $output;
+		$old = array();
+		foreach(is_array($output->data) ? $output->data : array($output->data) as $row)
 		{
-			$xmlDoc->response->categorylist->item = array($xmlDoc->response->categorylist->item);
+			if($row) $old[$row->category_srl] = $row;
 		}
+		$insert = $update = array();
 		$list_order = 0;
-		foreach($xmlDoc->response->categorylist->item as $item)
+		foreach(is_array($items) ? $items : array($items) as $item)
 		{
 			$args = new stdClass();
-			$args->category_srl = $item->category_srl->body;
+			$id = $args->category_srl = $item->category_srl->body;
 			$args->parent_srl = $item->parent_srl->body;
 			$args->title = $item->title->body;
 			$args->list_order = $list_order++;
-			$output = executeQuery("autoinstall.insertCategory", $args);
+			if(!isset($old[$id])) $insert[$id] = $args;
+			elseif($old[$id]->title !== $args->title || $old[$id]->parent_srl != $args->parent_srl
+				|| $old[$id]->list_order != $args->list_order) $update[$id] = $args;
+			else unset($old[$id]);
 		}
+
+		// MyISAM cannot roll back. Insert new rows first and retain the previous values.
+		$added = $changed = array();
+		foreach($insert + $update as $id => $args)
+		{
+			$output = executeQuery(isset($insert[$id]) ? 'autoinstall.insertCategory' : 'autoinstall.updateCategory', $args);
+			if(!$output->toBool()) break;
+			if(isset($insert[$id])) $added[] = $id;
+			else $changed[$id] = $old[$id];
+		}
+		$obsolete = array_diff_key($old, $update);
+		if($output->toBool() && $obsolete) $output = $this->deleteCategories(array_keys($obsolete));
+		if(!$output->toBool())
+		{
+			foreach($changed as $row)
+			{
+				$undo = executeQuery('autoinstall.updateCategory', $row);
+				if(!$undo->toBool()) return $undo;
+			}
+			if($added)
+			{
+				$undo = $this->deleteCategories($added);
+				if(!$undo->toBool()) return $undo;
+			}
+		}
+		return $output;
+	}
+
+	/**
+	 * @param int[]|string[] $ids Category IDs to remove.
+	 * @return BaseObject
+	 */
+	private function deleteCategories($ids)
+	{
+		$args = new stdClass();
+		$args->category_srls = $ids;
+		return executeQuery('autoinstall.deleteStaleCategories', $args);
 	}
 
 	/**
@@ -396,9 +524,8 @@ class autoinstallAdminController extends autoinstall
 			return $output;
 		}
 
-		$this->_updateinfo();
-
-		$this->setMessage('success_deleted', 'update');
+		$refresh = $this->_updateinfo();
+		$this->setMessage($refresh->toBool() ? 'success_deleted' : 'msg_deleted_refresh_failed', 'update');
 
 		return new BaseObject();
 	}

@@ -162,7 +162,7 @@ class ModuleInstaller
 		}
 
 		$output = $oModule->moduleUninstall();
-		if(is_subclass_of($output, 'BaseObject') && !$output->toBool())
+		if($output instanceof BaseObject && !$output->toBool())
 		{
 			return $output;
 		}
@@ -230,6 +230,11 @@ class ModuleInstaller
 	{
 		$this->_download();
 		$file_list = $this->_unPack();
+		if(!$file_list)
+		{
+			FileHandler::removeDir($this->temp_dir);
+			return new BaseObject(-1, 'msg_package_files_missing');
+		}
 		$output = $this->_copyDir($file_list);
 		if(!$output->toBool())
 		{

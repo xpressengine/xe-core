@@ -9,6 +9,11 @@ class fileController extends file
 	// The original is still needed if a later document trigger rejects the move.
 	private $transferDeletes = array();
 
+	/**
+	 * @param int[]|string[] $srls Original file IDs.
+	 * @param XEAttachmentTransfer $transfer Tracks files that must survive until the transaction ends.
+	 * @return BaseObject
+	 */
 	function deleteTransferredFiles($srls, $transfer)
 	{
 		foreach($srls as $srl) $this->transferDeletes[$srl] = $transfer;

@@ -13,7 +13,22 @@ var show_waiting_message = true;
 	* @brief exec_xml
 	* @author XEHub (developers@xpressengine.com)
 	**/
-	$.exec_xml = window.exec_xml = function(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj) {
+	$.exec_xml = window.exec_xml = function(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj, oncomplete) {
+		function finish() {
+			if(!$.isFunction(oncomplete)) return;
+			var callback = oncomplete;
+			oncomplete = null;
+			callback();
+		}
+		try {
+			return sendXml(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj, finish);
+		} catch(e) {
+			finish();
+			throw e;
+		}
+	};
+
+	function sendXml(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj, finish) {
 		var xml_path = request_uri+"index.php";
 		if(!params) params = {};
 
@@ -48,7 +63,10 @@ var show_waiting_message = true;
 		var _u2 = $('<a>').attr('href', xml_path)[0];
 
 		// 현 url과 ajax call 대상 url의 schema 또는 port가 다르면 직접 form 전송
-		if(_u1.protocol != _u2.protocol || _u1.port != _u2.port) return send_by_form(xml_path, params);
+		if(_u1.protocol != _u2.protocol || _u1.port != _u2.port) {
+			finish();
+			return send_by_form(xml_path, params);
+		}
 
 		var xml = [];
 		var xmlHelper = function(params) {
@@ -146,7 +164,14 @@ var show_waiting_message = true;
 				data        : xml.join('\n'),
 				contentType : 'text/plain',
 				beforeSend  : function(xhr){ _xhr = xhr; },
-				success     : onsuccess,
+				success     : function(data, textStatus, xhr) {
+					try {
+						return onsuccess(data, textStatus, xhr);
+					} finally {
+						finish();
+					}
+				},
+				complete    : finish,
 				error       : function(xhr, textStatus) {
 					waiting_obj.css('display', 'none');
 
@@ -168,6 +193,7 @@ var show_waiting_message = true;
 				}
 			});
 		} catch(e) {
+			finish();
 			alert(e);
 			return;
 		}
@@ -185,7 +211,7 @@ var show_waiting_message = true;
 
 			waiting_obj.html(waiting_message).show();
 		}
-	};
+	}
 
 	function send_by_form(url, params) {
 		var frame_id = 'xeTmpIframe';

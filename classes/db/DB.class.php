@@ -135,7 +135,20 @@ class DB
 	private $transactionNestedLevel = 0;
 	private $transactionEndCallbacks = array();
 
-	/** Commit effects wait for the outer commit. Undo effects belong to this savepoint. */
+	/**
+	 * @return int Transaction nesting depth, or zero outside a transaction.
+	 */
+	function getTransactionLevel()
+	{
+		return $this->transactionNestedLevel;
+	}
+
+	/**
+	 * A nested commit defers callbacks to its parent. Rollback runs them in reverse order.
+	 *
+	 * @param callable $callback Receives TRUE on commit or FALSE on rollback.
+	 * @return bool FALSE if no transaction is open or the callback is invalid.
+	 */
 	function onTransactionEnd($callback)
 	{
 		if(!$this->transactionNestedLevel || !is_callable($callback)) return FALSE;
@@ -143,6 +156,10 @@ class DB
 		return TRUE;
 	}
 
+	/**
+	 * @param bool $committed Whether this level committed.
+	 * @return void
+	 */
 	private function endTransactionLevel($committed)
 	{
 		$level = $this->transactionNestedLevel--;

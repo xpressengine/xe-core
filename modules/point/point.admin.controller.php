@@ -256,17 +256,18 @@ class pointAdminController extends point
 		}
 
 		// Get post information
-		$output = executeQueryArray('point.getDocumentPoint');
+		$args = new stdClass();
+		$args->temp_status = getModel('document')->getConfigStatus('temp');
+		$output = executeQueryArray('point.getDocumentPoint', $args);
 		if(!$output->toBool()) return $output;
 
 		if($output->data)
 		{
 			foreach($output->data as $key => $val)
 			{
-				if($module_config[$val->module_srl]['insert_document']) $insert_point = $module_config[$val->module_srl]['insert_document'];
-				else $insert_point = $config->insert_document;
-
 				if(!$val->member_srl) continue;
+				$settings = isset($module_config[$val->module_srl]) ? $module_config[$val->module_srl] : NULL;
+				$insert_point = $this->getDocumentReward($settings, $config);
 				$point = $insert_point * $val->count;
 				$member[$val->member_srl] += $point;
 			}

@@ -94,9 +94,7 @@ class trashAdminController extends trash
 		}
 		else
 		{
-			$args = new stdClass();
-			$args->trashSrl = $trashSrls;
-			$output = $oTrashModel->getTrashList($args);
+			$output = $this->getSelectedTrash($trashSrls);
 			if(!$output->toBool())
 			{
 				return new BaseObject(-1, $output->message);
@@ -131,54 +129,137 @@ class trashAdminController extends trash
 	 */
 	function procTrashAdminRestore()
 	{
-		global $lang;
-		$trashSrlList = Context::get('cart');
+		$ids = Context::get('cart');
+		if(!$ids || !is_array($ids)) return new BaseObject(-1, 'msg_not_selected_document');
+		$ids = array_unique($ids);
 
-		if(is_array($trashSrlList))
+		$db = DB::getInstance();
+		$level = $db->getTransactionLevel();
+		try
 		{
-			// begin transaction
-			$oDB = &DB::getInstance();
-			$oDB->begin();
-			// eache restore method call in each classfile
-			foreach($trashSrlList as $value)
+			$db->begin();
+			if($db->getTransactionLevel() !== $level + 1) return new BaseObject(-1, 'fail_restore');
+			$output = $this->restoreSelection($db, $ids);
+			if($output->toBool() && $db->getTransactionLevel() === $level + 1)
 			{
-				$oTrashModel = getModel('trash');
-				$output = $oTrashModel->getTrash($value);
-				if(!$output->toBool()) return new BaseObject(-1, $output->message);
-
-				//class file check
-				$classPath = ModuleHandler::getModulePath($output->data->getOriginModule());
-				if(!is_dir(FileHandler::getRealPath($classPath))) return new BaseObject(-1, 'not exist restore module directory');
-
-				$classFile = sprintf('%s%s.admin.controller.php', $classPath, $output->data->getOriginModule());
-				$classFile = FileHandler::getRealPath($classFile);
-				if(!file_exists($classFile)) return new BaseObject(-1, 'not exist restore module class file');
-
-				$oAdminController = getAdminController($output->data->getOriginModule());
-				if(!method_exists($oAdminController, 'restoreTrash')) return new BaseObject(-1, 'not exist restore method in module class file');
-
-				$originObject = unserialize($output->data->getSerializedObject());
-				$output = $oAdminController->restoreTrash($originObject);
-
-				if(!$output->toBool())
-				{
-					$oDB->rollback();
-					return new BaseObject(-1, $output->message);
-				}
+				$db->commit();
 			}
-
-			// restore object delete in trash box
-			if(!$this->_emptyTrash($trashSrlList)) {
-				$oDB->rollback();
-				return new BaseObject(-1, $lang->fail_empty);
-			}
-			$oDB->commit();
 		}
+		catch(Exception $e)
+		{
+			$this->rollbackRestore($db, $level);
+			throw $e;
+		}
+		catch(Throwable $e)
+		{
+			$this->rollbackRestore($db, $level);
+			throw $e;
+		}
+
+		if($db->getTransactionLevel() !== $level)
+		{
+			$this->rollbackRestore($db, $level);
+			if($output->toBool()) return new BaseObject(-1, 'fail_restore');
+		}
+		if(!$output->toBool()) return $output;
 
 		$this->setMessage('success_restore', 'info');
 
 		$returnUrl = Context::get('success_return_url') ? Context::get('success_return_url') : getNotEncodedUrl('', 'module', 'admin', 'act', 'dispTrashAdminList');
 		$this->setRedirectUrl($returnUrl);
+	}
+
+	/**
+	 * @param DB $db
+	 * @param int $level Transaction depth before the restore began.
+	 * @return void
+	 */
+	private function rollbackRestore($db, $level)
+	{
+		// A throwing restore hook may leave nested savepoints open.
+		while(($current = $db->getTransactionLevel()) > $level)
+		{
+			$db->rollback();
+			if($db->getTransactionLevel() >= $current) break;
+		}
+	}
+
+	/**
+	 * @param DB $db Connection holding the restore transaction.
+	 * @param int[]|string[] $ids Selected trash IDs in restore order.
+	 * @return BaseObject An error if any item is missing or cannot be restored or removed from the trash.
+	 */
+	private function restoreSelection($db, $ids)
+	{
+		// Recheck the complete selection on the writer before calling the first hook.
+		$args = new stdClass();
+		$args->trashSrls = $ids;
+		$output = $db->executeQuery('trash.getSelectedTrash', $args, NULL, 'master_for_update');
+		if(!$output->toBool()) return $output;
+		$rows = array();
+		foreach(is_array($output->data) ? $output->data : array($output->data) as $row)
+		{
+			if($row) $rows[$row->trash_srl] = $row;
+		}
+		if(array_diff($ids, array_keys($rows))) return new BaseObject(-1, 'msg_invalid_request');
+
+		$level = $db->getTransactionLevel();
+		foreach($ids as $id)
+		{
+			$output = $this->restoreItem($rows[$id]);
+			if(!$output->toBool()) return $output;
+			if($db->getTransactionLevel() !== $level) return new BaseObject(-1, 'fail_restore');
+		}
+		if(!$this->_emptyTrash($ids)) return new BaseObject(-1, 'fail_empty');
+		return new BaseObject();
+	}
+
+	/**
+	 * @param object $row Trash row with its serialized content.
+	 * @return BaseObject Restore result from the original module or a dispatch error.
+	 */
+	private function restoreItem($row)
+	{
+		$module = $row->origin_module ? $row->origin_module : 'document';
+		$classPath = ModuleHandler::getModulePath($module);
+		if(!is_dir(FileHandler::getRealPath($classPath))) return new BaseObject(-1, 'not exist restore module directory');
+
+		$classFile = sprintf('%s%s.admin.controller.php', $classPath, $module);
+		if(!file_exists(FileHandler::getRealPath($classFile))) return new BaseObject(-1, 'not exist restore module class file');
+
+		$controller = getAdminController($module);
+		if(!$controller || !method_exists($controller, 'restoreTrash')) return new BaseObject(-1, 'not exist restore method in module class file');
+
+		$object = unserialize($row->serialized_object);
+		return $controller->restoreTrash($object);
+	}
+
+	/**
+	 * @param string[] $ids Trash IDs from the request.
+	 * @return BaseObject Contains the selected TrashVO objects on success. Missing IDs fail the entire selection.
+	 */
+	private function getSelectedTrash($ids)
+	{
+		$ids = array_unique($ids);
+		if(!$ids || in_array('', $ids, TRUE)) return new BaseObject(-1, 'msg_not_selected_document');
+		$args = new stdClass();
+		$args->trashSrl = $ids;
+		$args->page = 1;
+		$args->list_count = count($ids);
+		$model = getModel('trash');
+		$output = DB::getInstance()->executeQuery('trash.getTrashList', $args, NULL, 'master');
+		if(!$output->toBool()) return $output;
+		if(is_object($output->data)) $output->data = array($output->data);
+		$found = array();
+		foreach((array)$output->data as $key => $row)
+		{
+			$item = new TrashVO();
+			$model->_setTrashObject($item, $row);
+			$output->data[$key] = $item;
+			$found[] = $item->getTrashSrl();
+		}
+		if(array_diff($ids, $found)) return new BaseObject(-1, 'msg_invalid_request');
+		return $output;
 	}
 
 	/**
@@ -189,14 +270,10 @@ class trashAdminController extends trash
 	{
 		if(!Context::get('is_logged')) return new BaseObject(-1,'msg_not_permitted');
 		$trashSrls = Context::get('trash_srls');
-		if($trashSrls) $trashSrlList = explode(',', $trashSrls);
-
-		if(count($trashSrlList) > 0)
+		if($trashSrls)
 		{
-			$oTrashModel = getModel('trash');
-			$args = new stdClass();
-			$args->trashSrl = $trashSrlList;
-			$output = $oTrashModel->getTrashList($args);
+			$output = $this->getSelectedTrash(explode(',', $trashSrls));
+			if(!$output->toBool()) return $output;
 			$trashList = $output->data;
 		}
 		else
