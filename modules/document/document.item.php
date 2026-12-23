@@ -963,9 +963,10 @@ class documentItem extends BaseObject
 		FileHandler::removeFile($thumbnail_lockfile);
 
 		// Create an empty file if thumbnail generation failed
-		if(!$output_file)
+		if(empty($output_file))
 		{
 			FileHandler::writeFile($thumbnail_file, '','w');
+			return false;
 		}
 
 		return $thumbnail_url . '?' . date('YmdHis', filemtime($thumbnail_file));
