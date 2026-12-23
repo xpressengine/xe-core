@@ -131,9 +131,11 @@ class moduleModel extends module
 				$args = new stdClass();
 				$args->domain = $domain;
 				$output = executeQuery('module.getSiteInfoByDomain', $args);
-				$site_info = $output->data;
-
-				if($oCacheHandler->isSupport()) $oCacheHandler->put($domain_cache_key, $site_info);
+				if($output && $output->toBool())
+				{
+					$site_info = $output->data;
+					if($oCacheHandler->isSupport()) $oCacheHandler->put($domain_cache_key, $site_info);
+				}
 			}
 
 			if($site_info && $vid)
@@ -160,16 +162,23 @@ class moduleModel extends module
 				$args = new stdClass();
 				$args->site_srl = 0;
 				$output = executeQuery('module.getSiteInfo', $args);
-				// Update the related informaion if there is no default site info
+				if(!$output || !$output->toBool())
+				{
+					// Only a missing sites table calls for the legacy upgrade path.
+					$oDB = DB::getInstance();
+					if($oDB->isTableExists('sites')) return;
+					$oDB->createTableByXmlFile(_XE_PATH_.'modules/module/schemas/sites.xml');
+					if(!$oDB->isTableExists('sites')) return;
+					$output = executeQuery('module.getSiteInfo', $args);
+					if(!$output || !$output->toBool()) return;
+				}
+
 				if(!$output->data)
 				{
-					// Create a table if sites table doesn't exist
-					$oDB = &DB::getInstance();
-					if(!$oDB->isTableExists('sites')) $oDB->createTableByXmlFile(_XE_PATH_.'modules/module/schemas/sites.xml');
-					if(!$oDB->isTableExists('sites')) return;
-
+					$oDB = DB::getInstance();
 					// Get mid, language
 					$mid_output = $oDB->executeQuery('module.getDefaultMidInfo', $args);
+					if(!$mid_output || !$mid_output->toBool()) return;
 					$db_info = Context::getDBInfo();
 					$domain = Context::getDefaultUrl();
 					$url_info = parse_url($domain);
@@ -181,16 +190,10 @@ class moduleModel extends module
 					$site_args->domain = $domain;
 					$site_args->default_language = $db_info->lang_type;
 
-					if($output->data && !$output->data->index_module_srl)
-					{
-						$output = executeQuery('module.updateSite', $site_args);
-					}
-					else
-					{
-						$output = executeQuery('module.insertSite', $site_args);
-						if(!$output->toBool()) return $output;
-					}
+					$output = executeQuery('module.insertSite', $site_args);
+					if(!$output || !$output->toBool()) return $output;
 					$output = executeQuery('module.getSiteInfo', $args);
+					if(!$output || !$output->toBool()) return;
 				}
 				$site_info = $output->data;
 				if($oCacheHandler->isSupport()) $oCacheHandler->put($default_site_cache_key, $site_info);
@@ -236,6 +239,7 @@ class moduleModel extends module
 		if($module_info === false)
 		{
 			$output = executeQuery('module.getMidInfo', $args);
+			if(!$output || !$output->toBool()) return;
 			$module_info = $output->data;
 			if($oCacheHandler->isSupport())
 			{
@@ -1385,6 +1389,7 @@ class moduleModel extends module
 				$args->module = $module;
 				$args->site_srl = $site_srl;
 				$output = executeQuery('module.getModuleConfig', $args);
+				if(!$output || !$output->toBool()) return;
 				if($output->data->config) $config = unserialize($output->data->config);
 				else $config = null;
 
@@ -1425,6 +1430,7 @@ class moduleModel extends module
 				$args->module = $module;
 				$args->module_srl = $module_srl;
 				$output = executeQuery('module.getModulePartConfig', $args);
+				if(!$output || !$output->toBool()) return;
 				if($output->data->config) $config = unserialize($output->data->config);
 				else $config = null;
 

@@ -90,6 +90,9 @@ class TemplateHandler
 	 */
 	protected function init($tpl_path, $tpl_filename, $tpl_file = '')
 	{
+		// A missing directory must not reuse the previous template.
+		$this->file = null;
+
 		// verify arguments
 		if(substr($tpl_path, -1) != '/')
 		{

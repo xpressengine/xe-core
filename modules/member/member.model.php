@@ -335,6 +335,7 @@ class memberModel extends member
 				$args = new stdClass();
 				$args->member_srl = $member_srl;
 				$output = executeQuery('member.getMemberInfoByMemberSrl', $args, $columnList);
+				if(!$output || !$output->toBool()) return;
 				if(!$output->data) 
 				{
 					if($oCacheHandler->isSupport()) $oCacheHandler->put($cache_key, new stdClass);

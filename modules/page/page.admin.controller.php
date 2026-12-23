@@ -263,22 +263,13 @@ class pageAdminController extends page
 		$oWidgetController = getController('widget');
 		$oWidgetController->recompileWidget($content);
 
-		if($module_info->page_type == 'WIDGET')
+		if($module_info->page_type == 'WIDGET' || $module_info->page_type == 'OUTSIDE')
 		{
-			$path = _XE_PATH_ . 'files/cache/page/';
-			$cache_files = FileHandler::readDir($path, '/^' . $module_info->module_srl . '\./');
-			foreach($cache_files as $file_name)
+			$path = _XE_PATH_ . 'files/cache/' . ($module_info->page_type == 'OUTSIDE' ? 'opage/' : 'page/');
+			$prefix = (int)$module_info->module_srl . '.';
+			foreach(FileHandler::readDir($path, '/^' . preg_quote($prefix, '/') . '/') as $suffix)
 			{
-				FileHandler::removeFile($path . $module_info->module_srl . '.' . $file_name);
-			}
-		}
-		else if($module_info->page_type == 'OUTSIDE')
-		{
-			$path = _XE_PATH_ . 'files/cache/page/';
-			$cache_files = FileHandler::readDir($path, '/^' . $module_info->module_srl . './');
-			foreach($cache_files as $file_name)
-			{
-				FileHandler::removeFile($path . $module_info->module_srl . '.' . $file_name);
+				FileHandler::removeFile($path . $prefix . $suffix);
 			}
 		}
 
