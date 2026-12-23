@@ -51,6 +51,9 @@ class documentItem extends BaseObject
 	 */
 	var $uploadedFiles = array();
 
+	/** @var array Outstanding deletion callbacks per upload target. */
+	private static $attachmentChanges = array();
+
 	/**
 	 * Constructor
 	 * @param int $document_srl
@@ -802,6 +805,89 @@ class documentItem extends BaseObject
 		return $oTrackbackModel->getTrackbackList($this->document_srl, $is_admin);
 	}
 
+	/**
+	 * Forget request-local lists and reload the count after row changes or compensation.
+	 * A failed read must not be treated as an empty attachment list.
+	 *
+	 * @param int $target Upload target ID.
+	 * @return void
+	 */
+	public static function refreshAttachmentState($target)
+	{
+		$cache = CacheHandler::getInstance('object');
+		if($cache->isSupport())
+		{
+			$cache->delete('document_item:' . getNumberingPath($target) . $target);
+		}
+		if(isset($GLOBALS['XE_DOCUMENT_LIST'][$target]))
+		{
+			$document = $GLOBALS['XE_DOCUMENT_LIST'][$target];
+			// setDocument() can reuse the indexed object for a different document.
+			if((string)$document->document_srl !== (string)$target)
+			{
+				return;
+			}
+			$document->uploadedFiles = array();
+			$db = DB::getInstance();
+			$args = new stdClass();
+			$args->upload_target_srl = $target;
+			$result = $db->executeQuery('file.getFilesCount', $args, NULL, 'master');
+			if($result && $result->toBool() && isset($result->data->count))
+			{
+				$document->add('uploaded_count', (int)$result->data->count);
+			}
+		}
+	}
+
+	/**
+	 * Merge repeated deletes at transaction end, keeping an inner rollback independent.
+	 *
+	 * @param int $target Upload target ID.
+	 * @param bool $permanent TRUE if rollback will not restore the rows.
+	 * @return void
+	 */
+	public static function invalidateAttachmentCache($target, $permanent = FALSE)
+	{
+		$db = DB::getInstance();
+		$pending = &self::$attachmentChanges;
+		if(!isset($pending[$target]))
+		{
+			$pending[$target] = (object)array('count' => 0, 'changed' => FALSE);
+		}
+		$state = $pending[$target];
+		$state->count++;
+		$finish = function($committed) use ($db, &$pending, $target, $state, $permanent)
+		{
+			if($committed || $permanent)
+			{
+				$state->changed = TRUE;
+			}
+			$state->count--;
+			if($state->count && !$db->transaction_started) return;
+			if(!$state->count)
+			{
+				unset($pending[$target]);
+			}
+
+			documentItem::refreshAttachmentState($target);
+
+			// Nested directories belong to other documents. Leave active locks intact.
+			$dir = _XE_PATH_ . 'files/thumbnails/' . getNumberingPath($target, 3);
+			if(!$state->changed || !is_dir($dir)) return;
+			foreach((array)scandir($dir) as $file)
+			{
+				if(preg_match('/^[0-9]+x[0-9]+\.(crop|ratio)\.jpg$/D', $file))
+				{
+					FileHandler::removeFile($dir . $file);
+				}
+			}
+		};
+		if(!$db->onTransactionEnd($finish))
+		{
+			$finish(TRUE);
+		}
+	}
+
 	function thumbnailExists($width = 80, $height = 0, $type = '')
 	{
 		if(!$this->document_srl) return false;
@@ -959,15 +1045,34 @@ class documentItem extends BaseObject
 			FileHandler::removeFile($source_file);
 		}
 
-		// Remove lockfile
-		FileHandler::removeFile($thumbnail_lockfile);
-
 		// Create an empty file if thumbnail generation failed
-		if(!$output_file)
+		if(empty($output_file))
 		{
 			FileHandler::writeFile($thumbnail_file, '','w');
 		}
 
+		// A first read after deletion may have cached an uncommitted image or a miss.
+		// A cache hit above never registers cleanup for a pre-existing thumbnail.
+		if(isset(self::$attachmentChanges[$this->document_srl]) && is_file($thumbnail_file))
+		{
+			$path = _XE_PATH_ . $thumbnail_file;
+			$created = @stat($path);
+			$db = DB::getInstance();
+			$db->onTransactionEnd(function($committed) use ($path, $created)
+			{
+				if($committed || !$created) return;
+				clearstatcache(TRUE, $path);
+				$current = @stat($path);
+				if($current && $current['dev'] === $created['dev'] && $current['ino'] === $created['ino']
+					&& $current['size'] === $created['size'] && $current['mtime'] === $created['mtime'])
+				{
+					FileHandler::removeFile($path);
+				}
+			});
+		}
+		FileHandler::removeFile($thumbnail_lockfile);
+
+		if(empty($output_file)) return false;
 		return $thumbnail_url . '?' . date('YmdHis', filemtime($thumbnail_file));
 	}
 
