@@ -150,6 +150,12 @@ class boardController extends board
 
 		// insert a new document otherwise
 		} else {
+			// insertDocument() does not check the number of an anonymous document
+			if($bAnonymous && $obj->document_srl && !checkUserSequence($obj->document_srl))
+			{
+				return new BaseObject(-1, 'msg_not_permitted');
+			}
+
 			$output = $oDocumentController->insertDocument($obj, $bAnonymous);
 			$msg_code = 'success_registed';
 			$obj->document_srl = $output->get('document_srl');
@@ -333,6 +339,11 @@ class boardController extends board
 		// if comment_srl is not existed, then insert the comment
 		if($comment->comment_srl != $obj->comment_srl)
 		{
+			// insertComment() does not check the number of an anonymous comment
+			if($bAnonymous && !checkUserSequence($obj->comment_srl))
+			{
+				return new BaseObject(-1, 'msg_not_permitted');
+			}
 
 			// parent_srl is existed
 			if($obj->parent_srl)
