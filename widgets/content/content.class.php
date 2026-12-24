@@ -412,6 +412,20 @@ class content extends WidgetHandler
 		return $content_items;
 	}
 
+	/**
+	 * Keep feed titles as text. strip_tags() in setTitle() would otherwise drop
+	 * "<Notice>" and everything after "a<b". Formatting tags that some feeds
+	 * put in titles are still removed.
+	 *
+	 * @param string $title
+	 * @return string Title escaped for setTitle()
+	 */
+	function _getRssTitle($title)
+	{
+		$title = preg_replace('@</?(?:a|b|big|br|del|div|em|font|h[1-6]|i|img|ins|mark|p|s|small|span|strike|strong|sub|sup|u)(?:\s+[a-z-]+\s*=[^>]*)?\s*/?>@i', '', $title);
+		return htmlspecialchars($title, ENT_COMPAT | ENT_HTML401, 'UTF-8', false);
+	}
+
 	function _getRssBody($value)
 	{
 		if(!$value || is_string($value)) return $value;
@@ -500,7 +514,7 @@ class content extends WidgetHandler
 
 				$content_item = new contentItem($rss->title);
 				$content_item->setContentsLink($rss->link);
-				$content_item->setTitle($item->title);
+				$content_item->setTitle($this->_getRssTitle($item->title));
 				$content_item->setNickName(max($item->author,$item->{'dc:creator'}));
 				//$content_item->setCategory($item->category);
 				$item->description = preg_replace('!<a href=!is','<a target="_blank" rel="noopener" href=', $item->description);
@@ -539,7 +553,7 @@ class content extends WidgetHandler
 
 				$content_item = new contentItem($rss->title);
 				$content_item->setContentsLink($rss->link);
-				$content_item->setTitle($item->title);
+				$content_item->setTitle($this->_getRssTitle($item->title));
 				$content_item->setNickName(max($item->author,$item->{'dc:creator'}));
 				//$content_item->setCategory($item->category);
 				$item->description = preg_replace('!<a href=!is','<a target="_blank" rel="noopener" href=', $item->description);
@@ -608,7 +622,7 @@ class content extends WidgetHandler
 				{
 					if(stripos($value->title->attrs->type, "html") === FALSE) $item->title = $value->title->body;
 				}
-				$content_item->setTitle($item->title);
+				$content_item->setTitle($this->_getRssTitle($item->title));
 				$content_item->setNickName(max($item->author,$item->{'dc:creator'}));
 				$content_item->setAuthorSite($value->author->uri->body);
 
