@@ -1155,7 +1155,7 @@ class menuAdminController extends menu
 				$document_srls[] = $moduleInfo->mdocument_srl;
 			}
 			require_once _XE_PATH_ . 'modules/file/file.transfer.php';
-			$output = XEAttachmentTransfer::checkOriginals($document_srls);
+			$output = XEAttachmentTransfer::checkOriginals($document_srls, TRUE);
 			if(!$output->toBool()) return $output;
 
 			$this->_copyMenu($menuSrl, $parentSrl, $originMenu);

@@ -89,16 +89,21 @@ class XEAttachmentTransfer
 	 * drivers cannot roll back earlier copies. Call this before creating anything.
 	 *
 	 * @param array $document_srl_list
-	 * @return object On failure, unreadable_srls lists the documents to repair.
+	 * @param bool $require_documents Refuse a document that does not exist. Empty numbers are always skipped.
+	 * @return object If attachments are missing, unreadable_srls lists the documents to repair.
 	 */
-	static function checkOriginals($document_srl_list)
+	static function checkOriginals($document_srl_list, $require_documents = FALSE)
 	{
 		$oDocumentModel = getModel('document');
 		$unreadable = array();
 		foreach($document_srl_list as $document_srl)
 		{
 			$oDocument = $oDocumentModel->getDocument($document_srl);
-			if(!$oDocument->isExists()) continue;
+			if(!$oDocument->isExists())
+			{
+				if($require_documents && $document_srl) return new BaseObject(-1, 'msg_invalid_document');
+				continue;
+			}
 			$args = new stdClass();
 			$args->document_srl = $oDocument->document_srl;
 			$output = executeQueryArray('file.getCommentAttachments', $args);
