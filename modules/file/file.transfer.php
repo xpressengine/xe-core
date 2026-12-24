@@ -67,6 +67,24 @@ class XEAttachmentTransfer
 	}
 
 	/**
+	 * Nothing is left to lose when an original is already gone, so it must not
+	 * block the rest of the batch. An unreadable file is still an error.
+	 * Paths outside ./files/ belong to storage extensions.
+	 *
+	 * @param string $path
+	 * @return bool
+	 */
+	static function isMissing($path)
+	{
+		if(strpos($path, './files/') !== 0) return FALSE;
+		$path = FileHandler::getRealPath($path);
+		if(file_exists($path)) return FALSE;
+		// file_exists() also fails in a directory that PHP may not enter or behind a broken link.
+		for($dir = dirname($path); !is_dir($dir) && !is_link($dir) && $dir !== dirname($dir); $dir = dirname($dir));
+		return is_dir($dir) && (DIRECTORY_SEPARATOR === '\\' || is_executable($dir));
+	}
+
+	/**
 	 * @param int|string $srl File ID.
 	 * @param string $path New file to clean up if the database does not reference it.
 	 * @return void
@@ -153,6 +171,8 @@ class XEAttachmentTransfer
 
 	/**
 	 * Both document and reply copies go through the installed file controller.
+	 * A move keeps the record and path of a missing original so that a restored
+	 * backup is found again. A copy leaves it out.
 	 *
 	 * @param object[] $files Source attachment records.
 	 * @param int|string $module_srl Destination module.
@@ -163,13 +183,27 @@ class XEAttachmentTransfer
 	 */
 	function copyFiles($files, $module_srl, $target_srl, &$paths, $moving = FALSE)
 	{
-		if(!$files || !is_array($files)) return new BaseObject(-1, 'msg_file_not_found');
+		if(!$files)
+		{
+			// uploaded_count can outlive its records, but a failed lookup is empty too.
+			$db = DB::getInstance();
+			return $db->isError() ? $db->getError() : new BaseObject();
+		}
+		if(!is_array($files)) return new BaseObject(-1, 'msg_file_not_found');
 		$controller = getController('file');
 		$defer = $moving && method_exists($controller, 'deleteTransferredFiles') && is_callable(array($controller, 'deleteTransferredFiles'));
 		if($moving && !$defer && !is_callable(array($controller, 'deleteFile'))) return new BaseObject(-1, 'fail_to_move');
 		$ids = array();
 		foreach($files as $file)
 		{
+			if(self::isMissing($file->uploaded_filename))
+			{
+				if(!$moving) continue;
+				$result = $this->moveRecord($file, $module_srl, $file->uploaded_filename);
+				if(!$result->toBool()) return $result;
+				if($file->direct_download != 'Y') $this->mapDownload($paths, $file, $module_srl);
+				continue;
+			}
 			$info = array('transfer' => $this, 'tmp_name' => $file->uploaded_filename, 'name' => $file->source_filename);
 			$copy = $controller->insertFile($info, $module_srl, $target_srl, $moving ? $file->download_count : 0, TRUE);
 			if(!$copy->toBool()) return $copy;
@@ -184,7 +218,7 @@ class XEAttachmentTransfer
 			}
 			if($moving) $ids[] = $file->file_srl;
 		}
-		if(!$moving) return new BaseObject();
+		if(!$ids) return new BaseObject();
 
 		// Independent storage extensions may only implement deleteFile().
 		$result = $defer
@@ -193,6 +227,25 @@ class XEAttachmentTransfer
 		$result = $this->storageResult($result);
 		if(!$result->toBool()) return $result;
 		return $this->storageResult($controller->setFilesValid($target_srl));
+	}
+
+	/**
+	 * Change the module and path of an attachment without replacing its record.
+	 *
+	 * @param object $file Original attachment.
+	 * @param int|string $module_srl Destination module.
+	 * @param string $path
+	 * @return object Result supporting toBool().
+	 */
+	private function moveRecord($file, $module_srl, $path)
+	{
+		$args = new stdClass;
+		$args->file_srl = $file->file_srl;
+		$args->module_srl = $module_srl;
+		$args->uploaded_filename = $path;
+		$result = executeQuery('file.moveCommentAttachment', $args);
+		if($result->toBool()) $this->remember('file.moveCommentAttachment', $file);
+		return $result;
 	}
 
 	/**
@@ -264,6 +317,13 @@ class XEAttachmentTransfer
 			$id = $file->upload_target_srl;
 			$old = $file->uploaded_filename;
 			$direct = $file->direct_download === 'Y';
+			if(self::isMissing($old))
+			{
+				$result = $this->moveRecord($file, $module_srl, $old);
+				if(!$result->toBool()) return $result;
+				if(!$direct) $this->mapDownload($paths, $file, $module_srl);
+				continue;
+			}
 			$dir = sprintf('./files/attach/%s/%d/%s', $direct ? 'images' : 'binaries', $module_srl, getNumberingPath($id, 3));
 			$new = $dir.$random->createSecureSalt(32, 'hex');
 			if($direct) $new .= '.'.pathinfo($old, PATHINFO_EXTENSION);
@@ -273,13 +333,8 @@ class XEAttachmentTransfer
 			}
 			$this->created($file->file_srl, $new);
 			$this->retired($file->file_srl, $old);
-			$update = new stdClass;
-			$update->file_srl = $file->file_srl;
-			$update->module_srl = $module_srl;
-			$update->uploaded_filename = $new;
-			$result = executeQuery('file.moveCommentAttachment', $update);
+			$result = $this->moveRecord($file, $module_srl, $new);
 			if(!$result->toBool()) return $result;
-			$this->remember('file.moveCommentAttachment', $file);
 			if($direct) $paths[substr($old, 2)] = substr($new, 2);
 			else $this->mapDownload($paths, $file, $module_srl);
 		}
