@@ -1689,6 +1689,23 @@ class menuAdminController extends menu
 		$itemInfo = $oMenuModel->getMenuItemInfo($menuItemSrl);
 		$args = $itemInfo;
 
+		$oModuleModel = getModel('module');
+		$menuInfo = $oMenuModel->getMenu($itemInfo->menu_srl);
+		$moduleInfo = $oModuleModel->getModuleInfoByMid($itemInfo->url, $menuInfo->site_srl);
+		if($moduleInfo->module_srl)
+		{
+			$isManager = $oModuleModel->isModuleManager($moduleInfo->module_srl);
+		}
+		else
+		{
+			// an item without a module, such as a link
+			$isManager = $oModuleModel->isSiteAdmin(Context::get('logged_info'), $menuInfo->site_srl);
+		}
+		if(!$isManager)
+		{
+			return new BaseObject(-1, 'msg_not_permitted');
+		}
+
 		// Menu Exposure update
 		// if exposure target is only login user...
 		if(!$exposure)
@@ -1714,11 +1731,6 @@ class menuAdminController extends menu
 
 		// Module Access update
 		unset($args);
-		$oMenuAdminModel = getAdminModel('menu');
-		$menuInfo = $oMenuAdminModel->getMenu($itemInfo->menu_srl);
-
-		$oModuleModel = getModel('module');
-		$moduleInfo = $oModuleModel->getModuleInfoByMid($itemInfo->url, $menuInfo->site_srl);
 		$xml_info = $oModuleModel->getModuleActionXML($moduleInfo->module);
 
 		if($itemInfo->is_shortcut === 'Y')

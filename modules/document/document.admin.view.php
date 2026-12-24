@@ -47,6 +47,11 @@ class documentAdminView extends document
 		$args->sort_index = 'list_order'; // /< sorting value
 
 		$args->module_srl = Context::get('module_srl');
+		// Module managers see the documents of their module only.
+		if(!$args->module_srl && $this->module_srl && !$this->grant->is_site_admin)
+		{
+			$args->module_srl = $this->module_srl;
+		}
 
 		// get a list
 		$oDocumentModel = getModel('document');

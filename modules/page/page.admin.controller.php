@@ -326,7 +326,7 @@ class pageAdminController extends page
 		$document_srl = $obj->document_srl;
 
 		// 이미 존재하는 글인지 체크
-		$oDocument = $oDocumentModel->getDocument($obj->document_srl, true);
+		$oDocument = $oDocumentModel->getDocument($obj->document_srl);
 
 		$bAnonymous = false;
 		$target = ($obj->ismobile == 'Y') ? 'mdocument_srl' : 'document_srl';
@@ -334,6 +334,10 @@ class pageAdminController extends page
 		// 이미 존재하는 경우 수정
 		if($oDocument->isExists() && $oDocument->document_srl == $obj->document_srl) 
 		{
+			if(!$oDocument->isGranted())
+			{
+				return new BaseObject(-1, 'msg_not_permitted');
+			}
 			$output = $oDocumentController->updateDocument($oDocument, $obj);
 			$msg_code = 'success_updated';
 		}

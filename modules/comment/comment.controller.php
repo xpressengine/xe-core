@@ -1324,6 +1324,7 @@ class commentController extends comment
 		{
 			$module_srl = array($module_srl);
 		}
+		if(!getModel('module')->isModuleManager($module_srl)) return new BaseObject(-1, 'msg_not_permitted');
 
 		$comment_config = new stdClass();
 		$comment_config->comment_count = (int) Context::get('comment_count');

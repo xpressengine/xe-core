@@ -167,6 +167,18 @@ class ModuleObject extends BaseObject
 			if($request_module->module_srl == $module_srl)
 			{
 				$grant = $oModuleModel->getGrant($request_module, $logged_info);
+				// The privilege on the requested module covers its own admin acts. Admin acts of other modules
+				// need an administrator, unless their module.xml opens them to a lower privilege.
+				$request_xml_info = $oModuleModel->getModuleActionXml($request_module->module);
+				if(!$grant->is_admin && !isset($request_xml_info->action->{$this->act}))
+				{
+					$permission_target = $xml_info->permission->{$this->act};
+					if($permission_target == 'root' || (!$permission_target && substr_count($this->act, 'Admin')))
+					{
+						$this->stop('msg_is_not_administrator');
+						return;
+					}
+				}
 			}
 		}
 		else
@@ -204,6 +216,16 @@ class ModuleObject extends BaseObject
 						return;
 					}
 					break;
+			}
+		}
+		// The privilege above is for the current module. An admin act can also change the module in module_srl.
+		else if($module_srl && substr_count($this->act, 'Admin'))
+		{
+			$permission_target = $xml_info->permission->{$this->act};
+			if((!$permission_target || $permission_target == 'manager') && !$oModuleModel->isModuleManager($module_srl))
+			{
+				$this->stop('msg_not_permitted');
+				return;
 			}
 		}
 		// permission variable settings

@@ -370,6 +370,8 @@ class moduleModel extends module
 	 */
 	function getModuleInfoByModuleSrl($module_srl, $columnList = array())
 	{
+		// Every array would share the cache key 'mid_info:Array'.
+		if(is_array($module_srl)) $module_srl = implode(',', $module_srl);
 		$mid_info = false;
 
 		$oCacheHandler = CacheHandler::getInstance('object', null, true);
@@ -2002,6 +2004,36 @@ class moduleModel extends module
 			if(isset($module_info->{$val->name})) continue;
 			$module_info->{$val->name} = $val->value;
 		}
+	}
+
+	/**
+	 * @brief Check whether the logged-in member manages every module in the list
+	 * Numbers without a module need a site administrator.
+	 * @param int|string|array $module_srls Number, comma-separated list or array
+	 * @return bool
+	 */
+	function isModuleManager($module_srls)
+	{
+		$logged_info = Context::get('logged_info');
+		if($logged_info->is_admin == 'Y') return true;
+
+		if(is_array($module_srls)) $module_srls = implode(',', $module_srls);
+		foreach(explode(',', $module_srls) as $module_srl)
+		{
+			if($module_srl === '') continue;
+
+			$module_info = $this->getModuleInfoByModuleSrl((int)$module_srl);
+			if($module_info->module_srl)
+			{
+				$is_manager = $this->getGrant($module_info, $logged_info)->manager;
+			}
+			else
+			{
+				$is_manager = $this->isSiteAdmin($logged_info);
+			}
+			if(!$is_manager) return false;
+		}
+		return true;
 	}
 
 	/**
