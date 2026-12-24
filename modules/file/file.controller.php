@@ -432,8 +432,12 @@ class fileController extends file
 		$file_srl = Context::get('file_srl');
 		$file_srls = Context::get('file_srls');
 		if($file_srls) $file_srl = $file_srls;
-		// Exit a session if there is neither upload permission nor information
-		if(!$_SESSION['upload_info'][$editor_sequence]->enabled) exit();
+
+		// Let the editor finish the request and keep the selection on rejection.
+		if(empty($_SESSION['upload_info'][$editor_sequence]->enabled))
+		{
+			return new BaseObject(-1, 'msg_invalid_request');
+		}
 
 		$upload_target_srl = $_SESSION['upload_info'][$editor_sequence]->upload_target_srl;
 
