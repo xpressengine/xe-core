@@ -2296,7 +2296,7 @@ class documentController extends document
 		$cart = Context::get('cart');
 		$document_srl_list = (!is_array($cart)) ? explode('|@|', $cart) : $cart;
 
-		array_map(function ($value) { return (int)$value; }, $document_srl_list);
+		$document_srl_list = array_map('intval', $document_srl_list);
 
 		$document_srl_count = count($document_srl_list);
 

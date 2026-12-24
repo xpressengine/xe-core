@@ -333,7 +333,7 @@ class boardController extends board
 		{
 			$obj->comment_srl = getNextSequence();
 		} else {
-			$comment = $oCommentModel->getComment($obj->comment_srl, $this->grant->manager);
+			$comment = $oCommentModel->getComment($obj->comment_srl);
 		}
 
 		// if comment_srl is not existed, then insert the comment
@@ -368,8 +368,10 @@ class boardController extends board
 				return new BaseObject(-1,'msg_not_permitted');
 			}
 
+			// decides who can manage the comment while its document is in trash
+			$obj->module_srl = $comment->get('module_srl');
 			$obj->parent_srl = $comment->parent_srl;
-			$output = $oCommentController->updateComment($obj, $this->grant->manager);
+			$output = $oCommentController->updateComment($obj);
 			$comment_srl = $obj->comment_srl;
 		}
 
@@ -402,7 +404,8 @@ class boardController extends board
 		// generate comment  controller object
 		$oCommentController = getController('comment');
 
-		$output = $oCommentController->deleteComment($comment_srl, $this->grant->manager);
+		$oComment = getModel('comment')->getComment($comment_srl);
+		$output = $oCommentController->deleteComment($comment_srl, $oComment->isManager());
 		if(!$output->toBool())
 		{
 			return $output;

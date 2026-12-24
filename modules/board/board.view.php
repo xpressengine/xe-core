@@ -828,6 +828,35 @@ class boardView extends board
 	}
 
 	/**
+	 * @brief check the grants and the document status as the document page does before it shows the comments
+	 * The caller checks that the document exists and belongs to this board.
+	 **/
+	function _isReadableDocument($oDocument)
+	{
+		if(!$this->grant->list)
+		{
+			return FALSE;
+		}
+
+		// the consultation function shows only notices and the documents of the user
+		if($this->consultation && !$oDocument->isNotice())
+		{
+			$logged_info = Context::get('logged_info');
+			if(abs($oDocument->get('member_srl')) != $logged_info->member_srl)
+			{
+				return FALSE;
+			}
+		}
+
+		if($this->grant->manager || $oDocument->isGranted())
+		{
+			return TRUE;
+		}
+
+		return $this->grant->view && !$oDocument->isSecret() && $oDocument->getStatus() != 'TEMP';
+	}
+
+	/**
 	 * @brief display comment wirte form
 	 **/
 	function dispBoardWriteComment()
@@ -895,7 +924,7 @@ class boardView extends board
 
 		// get the comment
 		$oCommentModel = getModel('comment');
-		$oSourceComment = $oCommentModel->getComment($parent_srl, $this->grant->manager);
+		$oSourceComment = $oCommentModel->getComment($parent_srl);
 
 		// if the comment is not existed, opoup an error message
 		if(!$oSourceComment->isExists())
@@ -907,9 +936,23 @@ class boardView extends board
 			return $this->dispBoardMessage('msg_invalid_request');
 		}
 
-		// Check allow comment
+		// the form shows the parent comment, so accept only a comment that the document page of this board shows
 		$oDocumentModel = getModel('document');
 		$oDocument = $oDocumentModel->getDocument($oSourceComment->get('document_srl'));
+		if(!$oDocument->isExists() || $oDocument->get('module_srl') != $this->module_srl)
+		{
+			return $this->dispBoardMessage('msg_invalid_request');
+		}
+		if(!$this->_isReadableDocument($oDocument))
+		{
+			return $this->dispBoardMessage('msg_not_permitted');
+		}
+		if($oSourceComment->get('status') != 1 && getController('comment')->isModuleUsingPublishValidation($this->module_srl))
+		{
+			return $this->dispBoardMessage('msg_invalid_request');
+		}
+
+		// Check allow comment
 		if(!$oDocument->allowComment())
 		{
 			return $this->dispBoardMessage('msg_not_allow_comment');
@@ -956,7 +999,7 @@ class boardView extends board
 
 		// get comment information
 		$oCommentModel = getModel('comment');
-		$oComment = $oCommentModel->getComment($comment_srl, $this->grant->manager);
+		$oComment = $oCommentModel->getComment($comment_srl);
 
 		// if the comment is not exited, alert an error message
 		if(!$oComment->isExists())
@@ -1000,7 +1043,7 @@ class boardView extends board
 		if($comment_srl)
 		{
 			$oCommentModel = getModel('comment');
-			$oComment = $oCommentModel->getComment($comment_srl, $this->grant->manager);
+			$oComment = $oCommentModel->getComment($comment_srl);
 		}
 
 		// if the comment is not existed, then back to the board content page

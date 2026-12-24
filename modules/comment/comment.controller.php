@@ -1407,6 +1407,10 @@ class commentController extends comment
 			{
 				foreach($commentList as $value)
 				{
+					if(!$value->isGranted())
+					{
+						return new BaseObject(-1, 'msg_not_permitted');
+					}
 					$value->content = strip_tags($value->content);
 				}
 			}
