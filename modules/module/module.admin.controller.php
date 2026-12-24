@@ -166,6 +166,13 @@ class moduleAdminController extends module
 			}
 		}
 
+		if($module_info->module == 'page' && $extra_vars->page_type == 'ARTICLE')
+		{
+			require_once _XE_PATH_ . 'modules/file/file.transfer.php';
+			$output = XEAttachmentTransfer::checkOriginals(array($extra_vars->document_srl, $extra_vars->mdocument_srl));
+			if(!$output->toBool()) return $isProc ? $output : NULL;
+		}
+
 		$oDB = &DB::getInstance();
 		$oDB->begin();
 		// Copy a module
@@ -206,7 +213,7 @@ class moduleAdminController extends module
 					$extra_vars->document_srl = array_pop($document_srls);
 				}
 
-				if($extra_vars->mdocument_srl)
+				if($copyOutput->toBool() && $extra_vars->mdocument_srl)
 				{
 					$copyOutput = $oDocumentAdminController->copyDocumentModule(array($extra_vars->mdocument_srl), $module_srl, $module_info->category_srl);
 					$copiedSrls = $copyOutput->get('copied_srls');
@@ -214,6 +221,16 @@ class moduleAdminController extends module
 					{
 						$extra_vars->mdocument_srl = array_pop($copiedSrls);
 					}
+				}
+
+				if(!$copyOutput->toBool())
+				{
+					// The new page must not edit the document of the original one.
+					$oDB->rollback();
+					// The menu cache was written before the rollback.
+					$menuConfig = $oModuleModel->getModuleConfig('menu');
+					getAdminController('menu')->makeXmlFile($menuConfig->unlinked_menu_srl);
+					return $this->_returnByProc($isProc, 'msg_error_occured');
 				}
 			}
 
