@@ -37,11 +37,7 @@ class editorController extends editor
 			return new BaseObject(-1, 'msg_autosave_failed');
 		}
 		if(!($output instanceof BaseObject)) return new BaseObject(-1, 'msg_autosave_failed');
-		if(!$output->toBool())
-		{
-			// Database errors carry the driver's own code and text. Keep them out of the editor.
-			return $output->getError() == -1 ? $output : new BaseObject(-1, 'msg_autosave_failed');
-		}
+		if(!$output->toBool()) return $output;
 
 		$this->setMessage('msg_auto_saved');
 	}
@@ -300,8 +296,8 @@ class editorController extends editor
 		}
 
 		$existing = DB::getInstance()->executeQuery('editor.getSavedDocument', $args, array('member_srl', 'certify_key'), 'master');
-		if(!($existing instanceof BaseObject)) return new BaseObject(-1, 'msg_error_occured');
-		if(!$existing->toBool()) return $existing;
+		// Database errors carry the query and the driver's text. Keep them out of the editor.
+		if(!($existing instanceof BaseObject) || !$existing->toBool()) return new BaseObject(-1, 'msg_autosave_failed');
 		if(!isset($existing->data)) return new BaseObject(-1, 'msg_error_occured');
 		$rows = is_array($existing->data) ? $existing->data : array($existing->data);
 		$update = false;
@@ -322,7 +318,7 @@ class editorController extends editor
 
 		// No unique draft key exists. Never retry an unchanged UPDATE as an INSERT.
 		$output = executeQuery($update ? 'editor.updateSavedDoc' : 'editor.insertSavedDoc', $args);
-		if(!($output instanceof BaseObject) || !$output->toBool()) return $output;
+		if(!($output instanceof BaseObject) || !$output->toBool()) return new BaseObject(-1, 'msg_autosave_failed');
 		if($update)
 		{
 			// A concurrent explicit deletion also produces zero changed rows.
