@@ -243,9 +243,12 @@ class documentAdminController extends document
 
 		$oFileModel = getModel('file');
 
+		require_once _XE_PATH_ . 'modules/file/file.transfer.php';
+		$output = XEAttachmentTransfer::checkOriginals($document_srl_list);
+		if(!$output->toBool()) return $output;
+
 		$oDB = &DB::getInstance();
 		$oDB->begin();
-		require_once _XE_PATH_ . 'modules/file/file.transfer.php';
 		$transfer = new XEAttachmentTransfer();
 		if(!$oDB->onTransactionEnd(array($transfer, 'finish'))) return new BaseObject(-1, 'msg_invalid_request');
 

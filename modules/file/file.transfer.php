@@ -85,6 +85,41 @@ class XEAttachmentTransfer
 	}
 
 	/**
+	 * A copy without some of its attachments would look complete, and the plain MySQL
+	 * drivers cannot roll back earlier copies. Call this before creating anything.
+	 *
+	 * @param array $document_srl_list
+	 * @return object On failure, unreadable_srls lists the documents to repair.
+	 */
+	static function checkOriginals($document_srl_list)
+	{
+		$oDocumentModel = getModel('document');
+		$unreadable = array();
+		foreach($document_srl_list as $document_srl)
+		{
+			$oDocument = $oDocumentModel->getDocument($document_srl);
+			if(!$oDocument->isExists()) continue;
+			$args = new stdClass();
+			$args->document_srl = $oDocument->document_srl;
+			$output = executeQueryArray('file.getCommentAttachments', $args);
+			// Database errors carry the query and the driver's text.
+			if(!$output->toBool()) return new BaseObject(-1, 'msg_error_occured');
+			foreach(array_merge((array)$oDocument->getUploadedFiles(), (array)$output->data) as $file)
+			{
+				// Paths outside ./files/ belong to storage extensions.
+				if(strpos($file->uploaded_filename, './files/') !== 0) continue;
+				$path = FileHandler::getRealPath($file->uploaded_filename);
+				if(!is_file($path) || !is_readable($path)) $unreadable[$oDocument->document_srl] = (int)$oDocument->document_srl;
+			}
+		}
+		if(!$unreadable) return new BaseObject();
+
+		$output = new BaseObject(-1, sprintf(Context::getLang('msg_copy_attachment_unreadable'), implode(', ', $unreadable)));
+		$output->add('unreadable_srls', $unreadable);
+		return $output;
+	}
+
+	/**
 	 * @param int|string $srl File ID.
 	 * @param string $path New file to clean up if the database does not reference it.
 	 * @return void
@@ -172,7 +207,7 @@ class XEAttachmentTransfer
 	/**
 	 * Both document and reply copies go through the installed file controller.
 	 * A move keeps the record and path of a missing original so that a restored
-	 * backup is found again. A copy leaves it out.
+	 * backup is found again. A copy fails.
 	 *
 	 * @param object[] $files Source attachment records.
 	 * @param int|string $module_srl Destination module.
@@ -196,9 +231,8 @@ class XEAttachmentTransfer
 		$ids = array();
 		foreach($files as $file)
 		{
-			if(self::isMissing($file->uploaded_filename))
+			if($moving && self::isMissing($file->uploaded_filename))
 			{
-				if(!$moving) continue;
 				$result = $this->moveRecord($file, $module_srl, $file->uploaded_filename);
 				if(!$result->toBool()) return $result;
 				if($file->direct_download != 'Y') $this->mapDownload($paths, $file, $module_srl);

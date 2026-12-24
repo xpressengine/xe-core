@@ -2351,7 +2351,8 @@ class documentController extends document
 			if(!$module_srl) return new BaseObject(-1, 'fail_to_move');
 
 			$output = $oDocumentAdminController->copyDocumentModule($document_srl_list, $module_srl, $category_srl);
-			if(!$output->toBool()) return new BaseObject(-1, 'fail_to_move');
+			// Other errors can carry the query and the driver's text.
+			if(!$output->toBool()) return $output->get('unreadable_srls') ? $output : new BaseObject(-1, 'fail_to_move');
 
 			$msg_code = 'success_copied';
 		}
