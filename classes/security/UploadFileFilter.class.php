@@ -28,25 +28,28 @@ class UploadFileFilter
 
 		// Get the extension.
 		$ext = $filename ? strtolower(substr(strrchr($filename, '.'), 1)) : '';
-		$mimetype = self::_getMimetype($file, true);
+		$mimetype = self::_getMimetype($file);
+
+		$fp = fopen($file, 'rb');
+		$first4kb = fread($fp, 4096);
 
 		// Only the original filename describes the media type. PHP assigns the temporary path.
 		if($mimetype)
 		{
-			if(in_array($ext, array('jpg', 'jpeg', 'png', 'gif')) && $mimetype !== 'image')
+			if(in_array($ext, array('jpg', 'jpeg', 'png', 'gif')) && strpos($mimetype, 'image/') !== 0)
 			{
+				fclose($fp);
 				return false;
 			}
 			if(preg_match('/^(wm[va]|mpe?g|avi|flv|mp[1-4]|as[fx]|wav|midi?|moo?v|qt|r[am]{1,2}|m4v)$/D', $ext)
-				&& $mimetype !== 'video' && $mimetype !== 'audio')
+				&& !self::_isMedia($mimetype, $ext, $first4kb))
 			{
+				fclose($fp);
 				return false;
 			}
 		}
 
 		// Check the first 4KB of the file for possible XML content.
-		$fp = fopen($file, 'rb');
-		$first4kb = fread($fp, 4096);
 		$is_xml = preg_match('/<(?:\?xml|svg)\b/i', $first4kb);
 
 		// Check SVG files.
@@ -73,6 +76,31 @@ class UploadFileFilter
 		// Return true if everything is OK.
 		fclose($fp);
 		return true;
+	}
+
+	/**
+	 * Check whether a file can be the audio or video that its extension claims.
+	 *
+	 * fileinfo cannot name every valid media file. Accept its generic answers
+	 * unless the file starts with markup, which a browser might render.
+	 *
+	 * @param string $mimetype
+	 * @param string $ext
+	 * @param string $head Beginning of the file
+	 * @return bool
+	 */
+	protected static function _isMedia($mimetype, $ext, $head)
+	{
+		if(preg_match('@^(?:audio|video)/@', $mimetype))
+		{
+			return true;
+		}
+		if($mimetype === 'application/octet-stream' || $mimetype === 'application/vnd.rn-realmedia'
+			|| ($ext === 'ram' && $mimetype === 'text/plain'))
+		{
+			return !preg_match('/^(?:\xEF\xBB\xBF)?\s*</', $head);
+		}
+		return false;
 	}
 
 	/**
@@ -163,7 +191,7 @@ class UploadFileFilter
 		return false;
 	}
 
-	protected static function _getMimetype($file, $trim_subtype = false)
+	protected static function _getMimetype($file)
 	{
 		if(!extension_loaded('fileinfo'))
 		{
@@ -173,11 +201,6 @@ class UploadFileFilter
 		$finfo = finfo_open(FILEINFO_MIME_TYPE);
 		$mime_type = finfo_file($finfo, $file);
 		finfo_close($finfo);
-
-		if($trim_subtype)
-		{
-			$mime_type = strstr($mime_type, '/', true);
-		}
 
 		return $mime_type;
 	}
