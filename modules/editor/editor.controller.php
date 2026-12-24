@@ -34,10 +34,14 @@ class editorController extends editor
 		}
 		catch(Exception $e)
 		{
-			return new BaseObject(-1, 'msg_error_occured');
+			return new BaseObject(-1, 'msg_autosave_failed');
 		}
-		if(!($output instanceof BaseObject)) return new BaseObject(-1, 'msg_error_occured');
-		if(!$output->toBool()) return $output;
+		if(!($output instanceof BaseObject)) return new BaseObject(-1, 'msg_autosave_failed');
+		if(!$output->toBool())
+		{
+			// Database errors carry the driver's own code and text. Keep them out of the editor.
+			return $output->getError() == -1 ? $output : new BaseObject(-1, 'msg_autosave_failed');
+		}
 
 		$this->setMessage('msg_auto_saved');
 	}
@@ -334,7 +338,7 @@ class editorController extends editor
 				|| (string)$saved->data->title !== (string)$args->title
 				|| (string)$saved->data->content !== (string)$args->content)
 			{
-				return new BaseObject(-1, 'msg_error_occured');
+				return new BaseObject(-1, 'msg_autosave_failed');
 			}
 		}
 		if(isset($cookie))

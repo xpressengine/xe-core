@@ -86,6 +86,10 @@ function _editorAutoSave(exe, callback) {
 			released = true;
 			state.locked = false;
 		};
+		var notify = function(message) {
+			var oDate = new Date();
+			jQuery("#editor_autosaved_message_"+editor_sequence).text(oDate.getHours()+':'+oDate.getMinutes()+' '+message).show(300);
+		};
 		state.locked = true;
 		show_waiting_message = false;
 		try {
@@ -95,10 +99,12 @@ function _editorAutoSave(exe, callback) {
 				state.title = title;
 				state.content = content;
 
-				var oDate = new Date();
-				jQuery("#editor_autosaved_message_"+editor_sequence).text(oDate.getHours()+':'+oDate.getMinutes()+' '+auto_saved_msg).show(300);
+				notify(auto_saved_msg);
 				if(jQuery.isFunction(callback)) callback(jQuery.extend({}, params, {auto_saved_msg:auto_saved_msg}));
-			}, undefined, undefined, undefined, release);
+			}, undefined, undefined, undefined, release, function(response) {
+				// The timer retries every 50 seconds. An alert would interrupt the writer each time.
+				if(state === editorAutoSaveObj) notify(response.message);
+			});
 		} catch(e) {
 			release();
 			throw e;
