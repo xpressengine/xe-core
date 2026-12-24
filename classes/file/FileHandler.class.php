@@ -530,10 +530,11 @@ class FileHandler
 	 * Caller-supplied observers and other options belong to the original request.
 	 *
 	 * @param HTTP_Request2_Observer_Download|null $download File target or NULL for a resource request.
+	 * @param int|null $remaining Redirects left once a relative Location has been followed.
 	 * @return string|bool|null Response body, TRUE for unbuffered success, or NULL on failure.
 	 */
 	private static function requestRemoteResource($url, $body, $timeout, $method, $content_type, $headers,
-		$cookies, $post_data, $request_config, $download)
+		$cookies, $post_data, $request_config, $download, $remaining = NULL)
 	{
 		if($download !== NULL)
 		{
@@ -662,10 +663,27 @@ class FileHandler
 				}
 			}
 
-			if($code > 300 && $code < 399 && $header['location'])
+			if($code > 300 && $code < 399 && isset($header['location']) && $header['location'] !== '')
 			{
-				return self::requestRemoteResource($header['location'], $body, $timeout, $method, $content_type,
-					$headers, $cookies, $post_data, array(), $download);
+				$location = $header['location'];
+				$reference = new Net_URL2($location);
+				if(!$reference->isAbsolute())
+				{
+					$base = new Net_URL2($url);
+					$location = $base->resolve($reference)->getURL();
+					// Bound the new redirect path without shortening existing absolute chains.
+					if($remaining === NULL)
+					{
+						$remaining = $oRequest->getConfig('max_redirects');
+					}
+				}
+				if($remaining !== NULL)
+				{
+					if($remaining <= 0) return NULL;
+					$remaining--;
+				}
+				return self::requestRemoteResource($location, $body, $timeout, $method, $content_type,
+					$headers, $cookies, $post_data, array(), $download, $remaining);
 			}
 
 			if($code != 200)
