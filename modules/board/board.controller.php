@@ -345,6 +345,12 @@ class boardController extends board
 				return new BaseObject(-1, 'msg_not_permitted');
 			}
 
+			// insertComment() does not check whether comments are closed for an anonymous comment
+			if($bAnonymous && $oDocument->isLocked())
+			{
+				return new BaseObject(-1, 'msg_invalid_request');
+			}
+
 			// parent_srl is existed
 			if($obj->parent_srl)
 			{
