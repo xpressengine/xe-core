@@ -1191,6 +1191,18 @@ class moduleController extends module
 
 
 	/**
+	 * @brief Check if the current member may change a file of the file box, which all sites share
+	 */
+	private function isFileBoxOwner($module_filebox_srl)
+	{
+		$logged_info = Context::get('logged_info');
+		if($logged_info->is_admin == 'Y') return true;
+
+		$output = getModel('module')->getModuleFileBox($module_filebox_srl);
+		return $logged_info->member_srl && $output->data->member_srl == $logged_info->member_srl;
+	}
+
+	/**
 	 * @brief Add and update a file into the file box
 	 */
 	function procModuleFileBoxAdd()
@@ -1223,7 +1235,8 @@ class moduleController extends module
 
 		$ext = strtolower(substr(strrchr($vars->addfile['name'],'.'),1));
 		$vars->ext = $ext;
-		if($vars->filter) $filter = explode(',',$vars->filter);
+		// Site administrators may upload images only, whatever the request asks for
+		if($vars->filter && $logged_info->is_admin == 'Y') $filter = explode(',',$vars->filter);
 		else $filter = array('jpg','jpeg','gif','png');
 		if(!in_array($ext,$filter)) return new BaseObject(-1, 'msg_error_occured');
 
@@ -1232,6 +1245,8 @@ class moduleController extends module
 		// update
 		if($module_filebox_srl > 0)
 		{
+			if(!$this->isFileBoxOwner($module_filebox_srl)) return new BaseObject(-1, 'msg_not_permitted');
+
 			$vars->module_filebox_srl = $module_filebox_srl;
 			$output = $this->updateModuleFileBox($vars);
 		}
@@ -1358,6 +1373,7 @@ class moduleController extends module
 
 		$module_filebox_srl = Context::get('module_filebox_srl');
 		if(!$module_filebox_srl) return new BaseObject(-1, 'msg_invalid_request');
+		if(!$this->isFileBoxOwner($module_filebox_srl)) return new BaseObject(-1, 'msg_not_permitted');
 		$vars = new stdClass();
 		$vars->module_filebox_srl = $module_filebox_srl;
 		$output = $this->deleteModuleFileBox($vars);
