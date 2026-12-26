@@ -675,17 +675,21 @@ class moduleController extends module
 
 		$site_module_info = Context::get('site_module_info');
 
-		$oModuleModel = getModel('module');
-		$output = $oModuleModel->getModuleInfoByModuleSrl($module_srl);
+		// Use the stored site number. Extra variables can override a zero site_srl.
+		$lookup = new stdClass();
+		$lookup->module_srl = $module_srl;
+		$output = executeQuery('module.getMidInfo', $lookup, array('mid', 'site_srl'));
+		if(!$output->toBool()) return $output;
+		if(!isset($output->data->mid, $output->data->site_srl)) return new BaseObject(-1, 'msg_invalid_request');
 
 		$args = new stdClass();
-		$args->url = $output->mid;
+		$args->url = $output->data->mid;
 		$args->is_shortcut = 'N';
 		if(!$site_srl) $args->site_srl = $site_module_info->site_srl;
 		else $args->site_srl = $site_srl;
 
 		// A menu item of another site belongs to a different module with the same mid
-		if((int)$output->site_srl !== (int)$args->site_srl)
+		if((int)$output->data->site_srl !== (int)$args->site_srl)
 		{
 			return $this->onlyDeleteModule($module_srl);
 		}
