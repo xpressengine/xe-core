@@ -137,10 +137,30 @@ class addonAdminController extends addonController
 			}
 		}
 
-		if(count($updateList))
+		// A previous save may have updated the database but left a stale cache.
+		$failed = array();
+		foreach(array('pc' => 'PC', 'mobile' => Context::getLang('mobile')) as $type => $label)
 		{
-			$this->makeCacheFile($site_srl, 'pc', 'site');
-			$this->makeCacheFile($site_srl, 'mobile', 'site');
+			list($cacheFile, $contents) = $this->getActivationCacheData($site_srl, $type, 'site');
+			if(FileHandler::readFile($cacheFile) === $contents)
+			{
+				continue;
+			}
+
+			if(!file_exists($cacheFile) || is_writable($cacheFile))
+			{
+				$this->makeCacheFile($site_srl, $type, 'site');
+			}
+			if(FileHandler::readFile($cacheFile) !== $contents)
+			{
+				$failed[] = $label;
+			}
+		}
+
+		if(count($failed))
+		{
+			$this->setRedirectUrl(getNotEncodedUrl('', 'module', 'admin', 'act', 'dispAddonAdminIndex'));
+			return new BaseObject(-1, sprintf(Context::getLang('msg_addon_cache_failed'), implode(', ', $failed)));
 		}
 
 		$this->setMessage('success_updated', 'info');

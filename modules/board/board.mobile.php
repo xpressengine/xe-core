@@ -99,9 +99,13 @@ class boardMobile extends boardView
 		}
 		
 		$oDocument = $oDocumentModel->getDocument($document_srl);
-		if(!$oDocument->isExists())
+		if(!$oDocument->isExists() || !$this->module_srl || $oDocument->get('module_srl') != $this->module_srl)
 		{
 			return new BaseObject(-1, "msg_invalid_request");
+		}
+		if($oDocument->getStatus() == 'TEMP' && !$oDocument->isGranted())
+		{
+			return new BaseObject(-1, "msg_not_permitted");
 		}
 		Context::set('oDocument', $oDocument);
 		$oTemplate = TemplateHandler::getInstance();

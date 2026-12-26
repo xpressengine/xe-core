@@ -78,6 +78,42 @@ class addonController extends addon
 	 */
 	function makeCacheFile($site_srl = 0, $type = "pc", $gtype = 'site')
 	{
+		list($addon_file, $contents) = $this->getActivationCacheData($site_srl, $type, $gtype);
+		$directory = dirname($addon_file);
+		if(!FileHandler::makeDir($directory) || (file_exists($addon_file) && !is_writable($addon_file)))
+		{
+			return;
+		}
+
+		// The live cache is a PHP file. Never expose a partially written program.
+		$temp = @tempnam($directory, 'addon');
+		if($temp === FALSE)
+		{
+			return;
+		}
+
+		if(realpath(dirname($temp)) !== realpath($directory)
+			|| @file_put_contents($temp, $contents) !== strlen($contents)
+			|| !@chmod($temp, 0644)
+			|| !FileHandler::rename($temp, $addon_file))
+		{
+			FileHandler::removeFile($temp);
+			return;
+		}
+		FileHandler::clearStatCache($addon_file);
+		FileHandler::invalidateOpcache($addon_file);
+	}
+
+	/**
+	 * Build the expected path and contents in the existing addon order.
+	 *
+	 * @param int $site_srl Site srl
+	 * @param string $type pc or mobile
+	 * @param string $gtype site or global
+	 * @return string[] Cache file path and PHP source
+	 */
+	protected function getActivationCacheData($site_srl, $type, $gtype)
+	{
 		// Add-on module for use in creating the cache file
 		$buff = array('<?php if(!defined("__XE__")) exit();', '$_m = Context::get(\'mid\');');
 		$oAddonModel = getAdminModel('addon');
@@ -136,9 +172,8 @@ class addonController extends addon
 			$buff[] = 'writeSlowlog("addon",$after_time-$before_time,$addon_time_log);';
 		}
 		$addon_path = _XE_PATH_ . 'files/cache/addons/';
-		FileHandler::makeDir($addon_path);
 		$addon_file = $addon_path . ($gtype == 'site' ? $site_srl : '') . $type . '.acivated_addons.cache.php';
-		FileHandler::writeFile($addon_file, join(PHP_EOL, $buff));
+		return array($addon_file, join(PHP_EOL, $buff));
 	}
 
 	/**

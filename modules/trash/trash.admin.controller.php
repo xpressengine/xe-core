@@ -203,6 +203,13 @@ class trashAdminController extends trash
 		}
 		if(array_diff($ids, array_keys($rows))) return new BaseObject(-1, 'msg_invalid_request');
 
+		$oModuleModel = getModel('module');
+		foreach($rows as $row)
+		{
+			$object = (object)unserialize($row->serialized_object);
+			if(!$oModuleModel->isModuleManager((int)$object->module_srl)) return new BaseObject(-1, 'msg_not_permitted');
+		}
+
 		$level = $db->getTransactionLevel();
 		foreach($ids as $id)
 		{

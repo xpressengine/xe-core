@@ -38,6 +38,17 @@ class trashAdminView extends trash
 		$oTrashModel = getModel('trash');
 		$output = $oTrashModel->getTrashList($args);
 
+		// Leave out the items of modules that the member does not manage.
+		$oModuleModel = getModel('module');
+		$managed = array();
+		foreach((array)$output->data as $key => $oTrashVO)
+		{
+			$object = (object)$oTrashVO->unserializedObject;
+			$module_srl = (int)$object->module_srl;
+			if(!isset($managed[$module_srl])) $managed[$module_srl] = $oModuleModel->isModuleManager($module_srl);
+			if(!$managed[$module_srl]) unset($output->data[$key]);
+		}
+
 		// for no text comment language and for document manange language
 		$oCommentModel = getModel('comment');
 		$oDocumentModel = getModel('document');
@@ -48,7 +59,6 @@ class trashAdminView extends trash
 		Context::set('page', $output->page);
 		Context::set('page_navigation', $output->page_navigation);
 
-		$oModuleModel = getModel('module');
 		$module_list = array();
 		$mod_srls = array();
 		foreach($output->data as $oTrashVO)

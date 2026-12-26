@@ -141,6 +141,7 @@ class widgetController extends widget
 		$oDocument = $oDocumentModel->getDocument($obj->document_srl);
 		if($oDocument->isExists() && $oDocument->document_srl == $obj->document_srl)
 		{
+			if(!$oDocument->isGranted()) return new BaseObject(-1, 'msg_not_permitted');
 			$output = $oDocumentController->updateDocument($oDocument, $obj);
 		}
 		else

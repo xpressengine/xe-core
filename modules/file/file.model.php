@@ -19,8 +19,10 @@ class fileModel extends file
 	 *
 	 * It is used when a file list of the upload_target_srl is requested for creating/updating a document.
 	 * Attempt to replace with sever-side session if upload_target_srl is not yet determined
+	 * A target without a registered document must be the one being edited or a number issued to this session.
+	 * Other sessions get only the attachments that are already registered, as in the document view.
 	 *
-	 * @return void
+	 * @return BaseObject|void Error if the list of the target is not permitted
 	 */
 	function getFileList()
 	{
@@ -28,8 +30,9 @@ class fileModel extends file
 
 		$mid = Context::get('mid');
 		$editor_sequence = Context::get('editor_sequence');
-		$upload_target_srl = Context::get('upload_target_srl');
-		if(!$upload_target_srl) $upload_target_srl = $_SESSION['upload_info'][$editor_sequence]->upload_target_srl;
+		$session_target_srl = intval($_SESSION['upload_info'][$editor_sequence]->upload_target_srl);
+		$upload_target_srl = intval(Context::get('upload_target_srl'));
+		if(!$upload_target_srl) $upload_target_srl = $session_target_srl;
 
 		if($upload_target_srl)
 		{
@@ -51,8 +54,16 @@ class fileModel extends file
 				$oDocument = $oDocumentModel->getDocument($oComment->get('document_srl'));
 			}
 
-			// document 권한 확인
-			if($oDocument->isExists() && $oDocument->isSecret() && !$oDocument->isGranted())
+			// 등록된 문서가 없으면 편집 중인 번호이거나 이 세션에서 발급한 번호여야 함
+			$is_own_target = $upload_target_srl === $session_target_srl || checkUserSequence($upload_target_srl);
+			if(!$oDocument->isExists() && !$is_own_target)
+			{
+				return new BaseObject(-1, 'msg_not_permitted');
+			}
+
+			// document 권한 확인 (임시저장 문서는 비밀글과 같이 확인)
+			$is_temp = $oDocument->get('status') == $oDocumentModel->getConfigStatus('temp');
+			if($oDocument->isExists() && ($oDocument->isSecret() || $is_temp) && !$oDocument->isGranted())
 			{
 				return new BaseObject(-1, 'msg_not_permitted');
 			}
@@ -67,7 +78,8 @@ class fileModel extends file
 				}
 			}
 
-			$tmp_files = $this->getFiles($upload_target_srl);
+			// 등록되지 않은 첨부는 편집 중인 세션에만 반환
+			$tmp_files = $this->getFiles($upload_target_srl, array(), 'file_srl', !$is_own_target);
 			if(!$tmp_files) $tmp_files = array();
 
 			foreach($tmp_files as $file_info)

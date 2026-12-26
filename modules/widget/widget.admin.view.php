@@ -64,6 +64,7 @@ class widgetAdminView extends widget
 		$document_srl = Context::get('document_srl');
 		$oDocumentModel = getModel('document');
 		$oDocument = $oDocumentModel->getDocument($document_srl);
+		if($oDocument->isExists() && !$oDocument->isGranted()) return $this->stop('msg_not_permitted');
 		Context::set('oDocument', $oDocument);
 
 		$oModuleModel = getModel('module');
