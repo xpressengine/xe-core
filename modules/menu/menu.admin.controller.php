@@ -1144,6 +1144,20 @@ class menuAdminController extends menu
 		// copy the menu item with recursively
 		if(is_array($originMenu))
 		{
+			// _copyMenu() follows the first child of each item. Check them all before creating any.
+			$document_srls = array();
+			for($node = $originMenu; $node; $node = $node['list'] ? reset($node['list']) : NULL)
+			{
+				if($node['is_shortcut'] != 'N' || strncasecmp('http', $node['url'], 4) === 0) continue;
+				$moduleInfo = getModel('module')->getModuleInfoByMid($node['url']);
+				if($moduleInfo->module != 'page' || $moduleInfo->page_type != 'ARTICLE') continue;
+				$document_srls[] = $moduleInfo->document_srl;
+				$document_srls[] = $moduleInfo->mdocument_srl;
+			}
+			require_once _XE_PATH_ . 'modules/file/file.transfer.php';
+			$output = XEAttachmentTransfer::checkOriginals($document_srls, TRUE);
+			if(!$output->toBool()) return $output;
+
 			$this->_copyMenu($menuSrl, $parentSrl, $originMenu);
 		}
 		$this->add('insertedMenuItemSrlList', $this->insertedMenuItemSrlList);
@@ -1217,6 +1231,12 @@ class menuAdminController extends menu
 			if($copiedModuleSrl)
 			{
 				$isModuleCopySuccess = true;
+			}
+			else if($moduleInfo->module_srl)
+			{
+				$this->setError(-1);
+				$this->setMessage('msg_error_occured');
+				return;
 			}
 		}
 		// if menu type is shortcut

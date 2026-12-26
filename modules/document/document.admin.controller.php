@@ -99,7 +99,8 @@ class documentAdminController extends document
 				if(!$result->data) continue;
 				foreach(is_array($result->data) ? $result->data : array($result->data) as $file)
 				{
-					if(!is_file($file->uploaded_filename) || !is_readable($file->uploaded_filename))
+					if(!XEAttachmentTransfer::isMissing($file->uploaded_filename)
+						&& (!is_file($file->uploaded_filename) || !is_readable($file->uploaded_filename)))
 					{
 						$oDB->rollback();
 						return new BaseObject(-1, 'msg_file_not_found');
@@ -242,9 +243,12 @@ class documentAdminController extends document
 
 		$oFileModel = getModel('file');
 
+		require_once _XE_PATH_ . 'modules/file/file.transfer.php';
+		$output = XEAttachmentTransfer::checkOriginals($document_srl_list);
+		if(!$output->toBool()) return $output;
+
 		$oDB = &DB::getInstance();
 		$oDB->begin();
-		require_once _XE_PATH_ . 'modules/file/file.transfer.php';
 		$transfer = new XEAttachmentTransfer();
 		if(!$oDB->onTransactionEnd(array($transfer, 'finish'))) return new BaseObject(-1, 'msg_invalid_request');
 
