@@ -1654,6 +1654,14 @@ class Context
 		{
 			$vid = $domain;
 			$domain = '';
+
+			// moduleModel::getDefaultMid() ignores vid on a host other than the one of the default URL
+			$default_url = self::getDefaultUrl();
+			$request_url = self::getRequestUri();
+			if(strcasecmp($vid, $site_module_info->domain) !== 0 && $default_url && $request_url && parse_url($default_url, PHP_URL_HOST) != parse_url($request_url, PHP_URL_HOST))
+			{
+				$domain = $default_url;
+			}
 		}
 
 		// If $domain, $vid are not set, use current site information
