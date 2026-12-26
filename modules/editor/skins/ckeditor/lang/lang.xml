@@ -30,4 +30,8 @@
 		<value xml:lang="tr"><![CDATA[<span class="file_count">0</span> file(s) attached]]></value>
 		<value xml:lang="vi"><![CDATA[<span class="file_count">0</span> file(s) attached]]></value>
 	</item>
+	<item name="ckeditor_delete_in_visual_mode">
+		<value xml:lang="ko"><![CDATA[본문에서 사용하는 파일이 있어 선택한 파일을 모두 유지했습니다. 일반 모드로 돌아가 다시 삭제해 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[A selected file is used in the content. No files were deleted. Switch to visual mode and try again.]]></value>
+	</item>
 </lang>
