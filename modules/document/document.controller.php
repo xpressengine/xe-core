@@ -2488,6 +2488,12 @@ class documentController extends document
 			$obj->document_srl = $output->get('document_srl');
 			$oDocument = $oDocumentModel->getDocument($obj->document_srl, $this->grant->manager);
 		}
+		// Only pass through the filter's own notice. Later queries can change the DB error state.
+		if(!$output->toBool())
+		{
+			if($output instanceof SpamfilterDeniedWord) return $output;
+			return new BaseObject(-1, 'msg_error_occured');
+		}
 		// Set the attachment to be invalid state
 		if($oDocument->hasUploadedFiles())
 		{
