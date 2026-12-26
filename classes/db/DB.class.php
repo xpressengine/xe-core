@@ -1162,6 +1162,16 @@ class DB
 	}
 
 	/**
+	 * Whether a select for update locks the rows of the tables until the end of the transaction. Only the InnoDB drivers send it
+	 * @param string[] $tables table names without the prefix
+	 * @return boolean FALSE if it is not known
+	 */
+	function supportsRowLock($tables)
+	{
+		return FALSE;
+	}
+
+	/**
 	 * DB transaction rollback
 	 * this method is protected
 	 * @return boolean

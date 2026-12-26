@@ -273,6 +273,23 @@ class DBMysql extends DB
 	}
 
 	/**
+	 * Whether the engine of all the tables has transactions. A site with an InnoDB driver can still have MyISAM tables
+	 * @param string[] $tables table names without the prefix
+	 * @return boolean
+	 */
+	protected function _hasTransactionalTables($tables)
+	{
+		$names = array();
+		foreach($tables as $table) $names[] = "'" . $this->addQuotes($this->prefix . $table) . "'";
+
+		$result = $this->_query("select count(*) as count from information_schema.TABLES T inner join information_schema.ENGINES E on E.ENGINE = T.ENGINE"
+			. " where T.TABLE_SCHEMA = database() and T.TABLE_NAME in (" . implode(',', $names) . ") and E.TRANSACTIONS = 'YES'");
+		$row = $this->_fetch($result);
+
+		return is_object($row) && $row->count == count($names);
+	}
+
+	/**
 	 * Check a table exists status
 	 * @param string $target_name
 	 * @return boolean

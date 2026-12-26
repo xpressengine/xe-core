@@ -4,6 +4,7 @@
     </tables>
     <columns>
         <column name="denied" var="denied" notnull="notnull" />
+        <column name="description" var="description" />
     </columns>
     <conditions>
         <condition operation="equal" column="member_srl" var="member_srl" notnull="notnull" filter="number" />

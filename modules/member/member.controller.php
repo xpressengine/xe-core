@@ -2804,9 +2804,6 @@ class memberController extends member
 	**/
 	function triggerGetDocumentMenu(&$menu_list)
 	{
-		if(!Context::get('is_logged')) return new BaseObject();
-
-		$logged_info = Context::get('logged_info');
 		$document_srl = Context::get('target_srl');
 
 		$oDocumentModel = getModel('document');
@@ -2815,8 +2812,7 @@ class memberController extends member
 		$member_srl = $oDocument->get('member_srl');
 		$module_srl = $oDocument->get('module_srl');
 
-		if(!$member_srl) return new BaseObject();
-		if($oDocumentModel->grant->manager != 1 || $member_srl==$logged_info->member_srl) return new BaseObject();
+		if(!$this->isSpammerManageable($member_srl)) return new BaseObject();
 
 		$oDocumentController = getController('document');
 		$url = getUrl('','module','member','act','dispMemberSpammer','member_srl',$member_srl,'module_srl',$module_srl);
@@ -2834,9 +2830,6 @@ class memberController extends member
 	**/
 	function triggerGetCommentMenu(&$menu_list)
 	{
-		if(!Context::get('is_logged')) return new BaseObject();
-
-		$logged_info = Context::get('logged_info');
 		$comment_srl = Context::get('target_srl');
 
 		$oCommentModel = getModel('comment');
@@ -2845,8 +2838,7 @@ class memberController extends member
 		$module_srl = $oComment->get('module_srl');
 		$member_srl = $oComment->get('member_srl');
 
-		if(!$member_srl) return new BaseObject();
-		if($oCommentModel->grant->manager != 1 || $member_srl==$logged_info->member_srl) return new BaseObject();
+		if(!$this->isSpammerManageable($member_srl)) return new BaseObject();
 
 		$oCommentController = getController('comment');
 		$url = getUrl('','module','member','act','dispMemberSpammer','member_srl',$member_srl,'module_srl',$module_srl);
@@ -2862,45 +2854,38 @@ class memberController extends member
 	**/
 	function procMemberSpammerManage()
 	{
-		if(!Context::get('is_logged')) return new BaseObject(-1,'msg_not_permitted');
-
-		$logged_info = Context::get('logged_info');
-		$member_srl = Context::get('member_srl');
+		// The check and the queries below must see the same number
+		$member_srl = (int)Context::get('member_srl');
 		$module_srl = Context::get('module_srl');
 		$cnt_loop = Context::get('cnt_loop');
-		$proc_type = Context::get('proc_type');
-		$isMoveToTrash = true;
-		if($proc_type == "delete")
-			$isMoveToTrash = false;
 
-		// check grant
-		$oModuleModel = getModel('module');
-		$columnList = array('module_srl', 'module');
-		$module_info = $oModuleModel->getModuleInfoByModuleSrl($module_srl, $columnList);
-		$grant = $oModuleModel->getGrant($module_info, $logged_info);
+		if(!$this->isSpammerManageable($member_srl)) return new BaseObject(-1,'msg_not_permitted');
+		if($cnt_loop < 1) return new BaseObject(-1, 'msg_invalid_request');
 
-		if(!$grant->manager) return new BaseObject(-1,'msg_not_permitted');
-
-		$proc_msg = "";
-
-		$oDocumentModel = getModel('document');
-		$oCommentModel = getModel('comment');
-
-		// delete or trash destination
-		// proc member
-		if($cnt_loop == 1)
-			$this->_spammerMember($member_srl);
-		// proc document and comment
-		elseif($cnt_loop>1)
-			$this->_spammerDocuments($member_srl, $isMoveToTrash);
-
-		// get destination count
-		$cnt_document = $oDocumentModel->getDocumentCountByMemberSrl($member_srl);
-		$cnt_comment = $oCommentModel->getCommentCountByMemberSrl($member_srl);
+		// What was left and where the previous request stopped. The popup sends it back, so that nothing is tried twice
+		$progress_info = Context::gets('reply_count', 'skip_comment', 'fail_comment', 'fail_document', 'last_comment_srl', 'last_document_srl');
+		foreach($progress_info as $name => $value) $progress_info->{$name} = (int)$value;
 
 		$total_count = Context::get('total_count');
-		$remain_count = $cnt_document + $cnt_comment;
-		if($cnt_loop == 1) $total_count = $remain_count;
+		// proc member
+		if($cnt_loop == 1)
+		{
+			$output = $this->_spammerMember($member_srl);
+			// The message can be the text of a database error, which is not for the screen
+			if(!$output->toBool()) return new BaseObject(-1, 'msg_spammer_deny_failed');
+
+			$oDocumentModel = getModel('document');
+			$oCommentModel = getModel('comment');
+			$remain_count = $oDocumentModel->getDocumentCountByMemberSrl($member_srl) + $oCommentModel->getCommentCountByMemberSrl($member_srl);
+			$total_count = $remain_count;
+		}
+		// proc document and comment
+		else
+		{
+			$output = $this->_spammerDocuments($member_srl, $progress_info);
+			if(!$output->toBool()) return $output;
+			$remain_count = $output->get('remain_count');
+		}
 
 		// get progress percent
 		if($total_count > 0)
@@ -2914,7 +2899,8 @@ class memberController extends member
 		$this->add('member_srl', $member_srl);
 		$this->add('module_srl', $module_srl);
 		$this->add('cnt_loop', ++$cnt_loop);
-		$this->add('proc_type', $proc_type);
+		$this->add('proc_type', 'trash');
+		foreach($progress_info as $name => $value) $this->add($name, $value);
 
 		return new BaseObject(0);
 	}
@@ -2930,10 +2916,13 @@ class memberController extends member
 		$logged_info = Context::get('logged_info');
 		$spam_description = trim( Context::get('spam_description') );
 
-		$oMemberModel = getModel('member');
-		$columnList = array('member_srl', 'email_address', 'user_id', 'nick_name', 'description');
-		// get member current infomation
-		$member_info = $oMemberModel->getMemberInfoByMemberSrl($member_srl, 0, $columnList);
+		// There is nobody to deny if the member has left or the author is anonymous. The documents can still be cleaned up
+		// The model returns nothing for a failed query too, so ask the master database
+		$args = new stdClass();
+		$args->member_srl = $member_srl;
+		$output = DB::getInstance()->executeQuery('member.getMemberInfoByMemberSrl', $args, NULL, 'master');
+		if(!$output->toBool() || !$output->data) return $output;
+		$member_info = $output->data;
 
 		$oDocumentModel = getModel('document');
 		$oCommentModel = getModel('comment');
@@ -2941,18 +2930,29 @@ class memberController extends member
 		$cnt_document = $oDocumentModel->getDocumentCountByMemberSrl($member_srl);
 		$total_count = $cnt_comment + $cnt_document;
 
-		$args = new stdClass();
-		$args->member_srl = $member_info->member_srl;
-		$args->email_address = $member_info->email_address;
-		$args->user_id = $member_info->user_id;
-		$args->nick_name = $member_info->nick_name;
+		// The triggers get the member as it is stored. Without the password it does not look like a new one
+		$args = clone $member_info;
+		unset($args->password, $args->find_account_question, $args->find_account_answer);
 		$args->denied = "Y";
 		$args->description = trim( $member_info->description );
 		if( $args->description != "" ) $args->description .= "\n";	// add new line
 
 		$args->description .= Context::getLang('cmd_spammer') . "[" . date("Y-m-d H:i:s") . " from:" . $logged_info->user_id . " info:" . $spam_description . " docuemnts count:" . $total_count . "]";
 
-		$output = $this->updateMember($args, true);
+		// updateMember() would save the other columns again and change some of them. Call only its triggers
+		$output = ModuleHandler::triggerCall('member.updateMember', 'before', $args);
+		if(!$output->toBool()) return $output;
+
+		$oDB = DB::getInstance();
+		$oDB->begin();
+		$output = executeQuery('member.updateMemberDeniedInfo', $args);
+		if($output->toBool()) $output = ModuleHandler::triggerCall('member.updateMember', 'after', $args);
+		if(!$output->toBool())
+		{
+			$oDB->rollback();
+			return $output;
+		}
+		$oDB->commit();
 
 		$this->_clearMemberCache($args->member_srl);
 
@@ -2960,46 +2960,66 @@ class memberController extends member
 	}
 
 	/**
-	 * Delete or trash all documents
+	 * Move a part of the comments and documents of the member to the trash
 	 *
 	 * @param int $member_srl
-	 * @param bool $isMoveToTrash
+	 * @param object $progress_info numbers of the contents which were not moved, and the last list_order. They are updated here
 	 *
 	 * @return object
 	**/
-	private function _spammerDocuments($member_srl, $isMoveToTrash) {
+	private function _spammerDocuments($member_srl, $progress_info) {
+		$oDB = DB::getInstance();
 		$oDocumentController = getController('document');
-		$oDocumentModel = getModel('document');
 		$oCommentController = getController('comment');
-		$oCommentModel = getModel('comment');
 
-		// delete count by one request
+		// proc count by one request
 		$getContentsCount = 10;
 
-		// 1. proc comment, 2. proc document
-		$cnt_comment = $oCommentModel->getCommentCountByMemberSrl($member_srl);
-		$cnt_document = $oDocumentModel->getDocumentCountByMemberSrl($member_srl);
-		if($cnt_comment > 0)
+		// Ask the master database, because the previous request has just moved some of them
+		$args = new stdClass();
+		$args->member_srl = $member_srl;
+		$args->list_count = $getContentsCount;
+		$args->order_type = 'desc';
+		$args->list_order = 'comment_srl';
+		if($progress_info->last_comment_srl) $args->last_comment_srl = $progress_info->last_comment_srl;
+		$comments = $oDB->executeQuery('comment.getCommentListByMemberSrl', $args, NULL, 'master');
+		$args->list_order = 'document_srl';
+		if($progress_info->last_document_srl) $args->last_document_srl = $progress_info->last_document_srl;
+		$documents = $oDB->executeQuery('document.getDocumentListByMemberSrl', $args, NULL, 'master');
+		if(!$comments->toBool() || !$documents->toBool()) return new BaseObject(-1, 'msg_error_occured');
+
+		if(!$this->isSpammerCommentMovable())
 		{
-			$columnList = array();
-			$commentList = $oCommentModel->getCommentListByMemberSrl($member_srl, $columnList, 0, false, $getContentsCount);
-			if($commentList) {
-				foreach($commentList as $v) {
-					$oCommentController->deleteComment($v->comment_srl, true, $isMoveToTrash);
-				}
-			}
-		} elseif($cnt_document > 0) {
-			$columnList = array();
-			$documentList = $oDocumentModel->getDocumentListByMemberSrl($member_srl, $columnList, 0, false, $getContentsCount);
-			if($documentList) {
-				foreach($documentList as $v) {
-					if($isMoveToTrash) $oDocumentController->moveDocumentToTrash($v);
-					else $oDocumentController->deleteDocument($v->document_srl);
-				}
-			}
+			$progress_info->skip_comment = $comments->total_count;
+			$comments = new BaseObject();
 		}
 
-		return array();
+		// 1. proc comment, 2. proc document
+		$commentList = $comments->data ? $comments->data : array();
+		$documentList = (!$commentList && $documents->data) ? $documents->data : array();
+
+		foreach($commentList as $v)
+		{
+			$progress_info->last_comment_srl = $v->comment_srl;
+
+			// The newest comes first, so the replies of the member have been moved already. Do not delete the replies of others
+			$output = $oCommentController->moveCommentToTrash($v->comment_srl, FALSE);
+			if($output->get('has_replies')) $progress_info->reply_count++;
+			else if(!$output->toBool()) $progress_info->fail_comment++;
+		}
+
+		foreach($documentList as $v)
+		{
+			$progress_info->last_document_srl = $v->document_srl;
+
+			// It is FALSE for a document which is already in the old trash
+			$output = $oDocumentController->moveDocumentToTrash($v);
+			if(!$output || !$output->toBool()) $progress_info->fail_document++;
+		}
+
+		$output = new BaseObject();
+		$output->add('remain_count', (int)$comments->total_count + $documents->total_count - count($commentList) - count($documentList));
+		return $output;
 	}
 
 	function _clearMemberCache($member_srl, $site_srl = 0)
