@@ -482,6 +482,23 @@ class module extends ModuleObject
 		$oModuleModel->getModuleList();
 		$oModuleModel->loadModuleExtends();
 	}
+
+	/**
+	 * @brief The error of a save which failed. The message of the database is not for the screen
+	 * It is the same with every driver, because a table without transactions keeps what has been written before
+	 * @param string $name name of the setting, the permission or the manager. If it is not known, only that the save failed
+	 * @return object
+	 */
+	public function _createNotSavedError($name = NULL)
+	{
+		$message = Context::getLang('msg_error_occured');
+		if(isset($name))
+		{
+			$name = htmlspecialchars($name, ENT_COMPAT | ENT_HTML401, 'UTF-8', false);
+			$message = sprintf(Context::getLang('msg_module_setting_not_saved'), $name);
+		}
+		return new BaseObject(-1, $message . ' ' . Context::getLang('about_module_setting_not_saved'));
+	}
 }
 /* End of file module.class.php */
 /* Location: ./modules/module/module.class.php */

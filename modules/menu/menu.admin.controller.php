@@ -510,7 +510,7 @@ class menuAdminController extends menu
 		$args->menu_item_srl = getNextSequence();
 		$args->listorder = -1*$args->menu_item_srl;
 		$output = executeQuery('menu.insertMenuItem', $args);
-		if(!$output->toBool()) return $output;
+		if(!$output->toBool()) return getController('module')->_createNotSavedError();
 
 		$oDB->commit();
 
@@ -571,7 +571,7 @@ class menuAdminController extends menu
 		$args->menu_item_srl = getNextSequence();
 		$args->listorder = -1*$args->menu_item_srl;
 		$output = executeQuery('menu.insertMenuItem', $args);
-		if(!$output->toBool()) return $output;
+		if(!$output->toBool()) return getController('module')->_createNotSavedError();
 
 		$oDB->commit();
 
@@ -712,7 +712,8 @@ class menuAdminController extends menu
 				$moduleInfo->browser_title = $request->browser_title;
 			}
 			$oModuleController = getController('module');
-			$oModuleController->updateModule($moduleInfo);
+			$output = $oModuleController->updateModule($moduleInfo);
+			if(!$output->toBool()) return $output;
 			$args->url = $request->module_id;
 		}
 
@@ -734,6 +735,7 @@ class menuAdminController extends menu
 		$output = $this->_updateMenuItem($args);
 
 		$this->makeXmlFile($args->menu_srl);
+		if(!$output->toBool()) return getController('module')->_createNotSavedError();
 
 		$this->add('menu_item_srl', $args->menu_item_srl);
 		$this->setMessage('success_updated', 'info');
@@ -1235,7 +1237,7 @@ class menuAdminController extends menu
 			else if($moduleInfo->module_srl)
 			{
 				$this->setError(-1);
-				$this->setMessage('msg_error_occured');
+				$this->setMessage(getController('module')->_createNotSavedError()->getMessage());
 				return;
 			}
 		}
@@ -1256,10 +1258,12 @@ class menuAdminController extends menu
 
 			// menu copy
 			$output = $this->procMenuAdminInsertItem($args);
-			/*if($output && !$output->toBool())
+			if(is_object($output) && !$output->toBool())
 			{
-			return $output;
-			}*/
+				$this->setError(-1);
+				$this->setMessage($output->getMessage());
+				return;
+			}
 
 			// if have a button, copy a button image also
 			$insertedMenuItemSrl = $this->get('menu_item_srl');
@@ -1716,6 +1720,27 @@ class menuAdminController extends menu
 			return new BaseObject(-1, 'msg_not_permitted');
 		}
 
+		// An item without a module, such as a link, has only the exposure. The screen of a shortcut sends only the exposure too,
+		// and the permissions of the module it points to stay as they are
+		$is_grant_changed = $moduleInfo->module_srl && ($itemInfo->is_shortcut !== 'Y' || array_filter((array)$htPerm));
+		if($is_grant_changed && $itemInfo->is_shortcut === 'Y')
+		{
+			$moduleGrnatsArgs = new stdClass;
+			$moduleGrnatsArgs->module_srl = $moduleInfo->module_srl;
+			$output = executeQueryArray('module.getModuleGrants', $moduleGrnatsArgs);
+			// Without the current permissions, saving would remove them
+			if(!$output->toBool())
+			{
+				return new BaseObject(-1, 'msg_error_occured');
+			}
+			if(!$output->data) $output->data = array();
+			$moduleGrnats = new stdClass();
+			foreach($output->data as $grant)
+			{
+				$moduleGrnats->{$grant->name}[] = $grant->group_srl;
+			}
+		}
+
 		// Menu Exposure update
 		// if exposure target is only login user...
 		if(!$exposure)
@@ -1733,28 +1758,19 @@ class menuAdminController extends menu
 			if($exposure) $args->group_srls = implode(',', $exposure);
 		}
 
+		$oDB = DB::getInstance();
+		$oDB->begin();
+
 		$output = $this->_updateMenuItem($args);
 		if(!$output->toBool())
 		{
-			return $output;
+			$oDB->rollback();
+			return getController('module')->_createNotSavedError();
 		}
 
 		// Module Access update
 		unset($args);
 		$xml_info = $oModuleModel->getModuleActionXML($moduleInfo->module);
-
-		if($itemInfo->is_shortcut === 'Y')
-		{
-			$moduleGrnatsArgs = new stdClass;
-			$moduleGrnatsArgs->module_srl = $moduleInfo->module_srl;
-			$output = executeQueryArray('module.getModuleGrants', $moduleGrnatsArgs);
-			if(!$output->data) $output->data = array();
-			$moduleGrnats = new stdClass();
-			foreach($output->data as $grant)
-			{
-				$moduleGrnats->{$grant->name}[] = $grant->group_srl;
-			}
-		}
 
 		$grantList = $xml_info->grant;
 		if(!$grantList) $grantList = new stdClass;
@@ -1790,14 +1806,19 @@ class menuAdminController extends menu
 			}
 		}
 
-		if(count($grant))
+		$output = null;
+		if($is_grant_changed)
 		{
 			$oModuleController = getController('module');
-			$oModuleController->insertModuleGrants($moduleInfo->module_srl, $grant);
+			$output = $oModuleController->insertModuleGrants($moduleInfo->module_srl, $grant);
 		}
 
-		// recreate menu cache file
+		if($output && !$output->toBool()) $oDB->rollback();
+		else $oDB->commit();
+
+		// recreate menu cache file. Without transactions the exposure has been saved even if the permissions could not be
 		$this->makeXmlFile($itemInfo->menu_srl);
+		if($output && !$output->toBool()) return $output;
 	}
 
 	/**

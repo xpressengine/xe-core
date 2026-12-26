@@ -471,7 +471,7 @@ class moduleController extends module
 				if(!$menuItemOutput->toBool())
 				{
 					$oDB->rollback();
-					return $menuItemOutput;
+					return $this->_createNotSavedError();
 				}
 
 				$oMenuAdminController->makeXmlFile($menuSrl);
@@ -481,13 +481,21 @@ class moduleController extends module
 		// Insert a module
 		$args->menu_srl = $menuArgs->menu_srl;
 		$output = executeQuery('module.insertModule', $args);
+		if(!$output->toBool()) $output = $this->_createNotSavedError();
+		// Insert module extra vars
+		if($output->toBool())
+		{
+			// A class which overrides it can still return nothing
+			$extra_output = $this->insertModuleExtraVars($args->module_srl, $extra_vars);
+			if($extra_output && !$extra_output->toBool()) $output = $extra_output;
+		}
 		if(!$output->toBool())
 		{
 			$oDB->rollback();
+			// The menu cache was written before the rollback
+			if($menuSrl) $oMenuAdminController->makeXmlFile($menuSrl);
 			return $output;
 		}
-		// Insert module extra vars
-		$this->insertModuleExtraVars($args->module_srl, $extra_vars);
 
 		// commit
 		$oDB->commit();
@@ -525,6 +533,12 @@ class moduleController extends module
 		$oModuleModel = getModel('module');
 		$columnList = array('module_srl', 'site_srl', 'browser_title', 'mid');
 		$module_info = $oModuleModel->getModuleInfoByModuleSrl($args->module_srl);
+		// There is nothing to update, but the extra vars would be saved with the number
+		if(!$module_info->module_srl)
+		{
+			$oDB->rollback();
+			return new BaseObject(-1, 'msg_invalid_request');
+		}
 
 		// The site is a condition of the query. With another one only the extra vars would be saved
 		$args->site_srl = (int)$module_info->site_srl;
@@ -571,7 +585,27 @@ class moduleController extends module
 				$args->is_mskin_fix = 'Y';
 			}
 		}
-		$output = executeQuery('module.updateModule', $args);
+		// Find the links to the current address before it changes
+		if($isMenuCreate === TRUE)
+		{
+			$menuArgs = new stdClass;
+			$menuArgs->url = $module_info->mid;
+			$menuArgs->site_srl = $module_info->site_srl;
+			$menuOutput = executeQueryArray('menu.getMenuItemByUrl', $menuArgs);
+			if(!$menuOutput->toBool())
+			{
+				$oDB->rollback();
+				return $this->_createNotSavedError();
+			}
+		}
+
+		// Insert module extra vars before anything else. If one fails, the address of the module and the menu stay the same even without transactions
+		$output = $this->insertModuleExtraVars($args->module_srl, $extra_vars);
+		if(!$output || $output->toBool())
+		{
+			$output = executeQuery('module.updateModule', $args);
+			if(!$output->toBool()) $output = $this->_createNotSavedError();
+		}
 		if(!$output->toBool())
 		{
 			$oDB->rollback();
@@ -580,10 +614,6 @@ class moduleController extends module
 
 		if($isMenuCreate === TRUE)
 		{
-			$menuArgs = new stdClass;
-			$menuArgs->url = $module_info->mid;
-			$menuArgs->site_srl = $module_info->site_srl;
-			$menuOutput = executeQueryArray('menu.getMenuItemByUrl', $menuArgs);
 			if($menuOutput->data && count($menuOutput->data))
 			{
 				$oMenuAdminController = getAdminController('menu');
@@ -595,7 +625,9 @@ class moduleController extends module
 					if(!$updateMenuItemOutput->toBool())
 					{
 						$oDB->rollback();
-						return $updateMenuItemOutput;
+						// The menu caches were written before the rollback
+						foreach($menuOutput->data as $itemInfo) $oMenuAdminController->makeXmlFile($itemInfo->menu_srl);
+						return $this->_createNotSavedError();
 					}
 				}
 			}
@@ -606,9 +638,6 @@ class moduleController extends module
 		{
 			changeValueInUrl('mid', $args->mid, $module_info->mid);
 		}
-
-		// Insert module extra vars
-		$this->insertModuleExtraVars($args->module_srl, $extra_vars);
 
 		$oDB->commit();
 
@@ -914,19 +943,72 @@ class moduleController extends module
 	 */
 	function insertAdminId($module_srl, $admin_id)
 	{
-		$oMemberModel = getModel('member');
-		$member_config = $oMemberModel->getMemberConfig();
-
-		if($member_config->identifier == 'email_address')
-			$member_info = $oMemberModel->getMemberInfoByEmailAddress($admin_id);
-		else
-			$member_info = $oMemberModel->getMemberInfoByUserID($admin_id);
-
+		$member_info = $this->_getMemberByAdminId($admin_id);
+		// A failed query is not an unknown member
+		if(is_a($member_info, 'BaseObject') && !$member_info->toBool()) return $member_info;
 		if(!$member_info->member_srl) return;
 		$args = new stdClass();
 		$args->module_srl = $module_srl;
 		$args->member_srl = $member_info->member_srl;
 		return executeQuery('module.insertAdminId', $args);
+	}
+
+	/**
+	 * @brief Find a member by the ID or the e-mail address, which the site uses to sign in
+	 * @param string $admin_id
+	 * @return object|null the error if the query failed
+	 */
+	protected function _getMemberByAdminId($admin_id)
+	{
+		$oMemberModel = getModel('member');
+		$member_config = $oMemberModel->getMemberConfig();
+
+		if($member_config->identifier == 'email_address') return $oMemberModel->getMemberInfoByEmailAddress($admin_id);
+		return $oMemberModel->getMemberInfoByUserID($admin_id);
+	}
+
+	/**
+	 * @brief Register administrators to the module in place of the current ones. Unknown members are skipped
+	 * @param int $module_srl
+	 * @param string $admin_ids IDs or e-mail addresses separated by commas
+	 * @return object The error of the first one which could not be saved. The current ones stay then, if the database has transactions
+	 */
+	function replaceAdminIds($module_srl, $admin_ids)
+	{
+		$oDB = DB::getInstance();
+		$oDB->begin();
+
+		$result = $this->deleteAdminId($module_srl);
+		if(!$result->toBool())
+		{
+			$oDB->rollback();
+			return $this->_createNotSavedError();
+		}
+
+		$args = new stdClass();
+		$args->module_srl = $module_srl;
+		$member_srls = array();
+		foreach(explode(',', $admin_ids) as $admin_id)
+		{
+			$admin_id = trim($admin_id);
+			if(!$admin_id) continue;
+
+			$output = $this->_getMemberByAdminId($admin_id);
+			if(!is_a($output, 'BaseObject'))
+			{
+				// The same member can be in the list twice, for example with another case
+				if(!$output->member_srl || in_array($output->member_srl, $member_srls)) continue;
+				$args->member_srl = $member_srls[] = $output->member_srl;
+				$output = executeQuery('module.insertAdminId', $args);
+			}
+			// Go on with the others, because without transactions they would be lost too
+			if(!$output->toBool() && $result->toBool()) $result = $this->_createNotSavedError($admin_id);
+		}
+
+		if($result->toBool()) $oDB->commit();
+		else $oDB->rollback();
+
+		return $result;
 	}
 
 	/**
@@ -1072,13 +1154,23 @@ class moduleController extends module
 	}
 
 	/**
-	 * @brief Register extra vars to the module
+	 * @brief Register extra vars to the module in place of the current ones
+	 * @return object The error of the first one which could not be saved. The current ones stay then, if the database has transactions
 	 */
 	function insertModuleExtraVars($module_srl, $obj)
 	{
-		$this->deleteModuleExtraVars($module_srl);
+		$oDB = DB::getInstance();
+		$oDB->begin();
+
+		$result = $this->deleteModuleExtraVars($module_srl);
+		if(!$result->toBool())
+		{
+			$oDB->rollback();
+			return $this->_createNotSavedError();
+		}
+
 		getDestroyXeVars($obj);
-		if(!$obj || !count($obj)) return;
+		if(!$obj) $obj = array();
 
 		foreach($obj as $key => $val)
 		{
@@ -1090,7 +1182,12 @@ class moduleController extends module
 			$args->value = trim($val);
 			if(!$args->name || !$args->value) continue;
 			$output = executeQuery('module.insertModuleExtraVars', $args);
+			// Go on with the others, because without transactions they would be lost too
+			if(!$output->toBool() && $result->toBool()) $result = $this->_createNotSavedError($args->name);
 		}
+
+		if($result->toBool()) $oDB->commit();
+		else $oDB->rollback();
 
 		$oCacheHandler = CacheHandler::getInstance('object', null, true);
 		if($oCacheHandler->isSupport())
@@ -1099,6 +1196,8 @@ class moduleController extends module
 			$cache_key = $oCacheHandler->getGroupKey('site_and_module', $object_key);
 			$oCacheHandler->delete($cache_key);
 		}
+
+		return $result;
 	}
 
 	/**
@@ -1123,27 +1222,43 @@ class moduleController extends module
 	}
 
 	/**
-	 * @brief Grant permission to the module
+	 * @brief Grant permission to the module in place of the current one
+	 * @return object The error of the first one which could not be saved. The current ones stay then, if the database has transactions
 	 */
 	function insertModuleGrants($module_srl, $obj)
 	{
-		$this->deleteModuleGrants($module_srl);
-		if(!$obj || !count($obj)) return;
+		$oDB = DB::getInstance();
+		$oDB->begin();
 
+		$result = $this->deleteModuleGrants($module_srl);
+		if(!$result->toBool())
+		{
+			$oDB->rollback();
+			return $this->_createNotSavedError();
+		}
+
+		if(!$obj) $obj = array();
 		foreach($obj as $name => $val)
 		{
 			if(!$val || !count($val)) continue;
 
-			foreach($val as $group_srl)
+			foreach(array_unique(array_map('trim', $val)) as $group_srl)
 			{
 				$args = new stdClass();
 				$args->module_srl = $module_srl;
 				$args->name = $name;
-				$args->group_srl = trim($group_srl);
+				$args->group_srl = $group_srl;
 				if(!$args->name || !$args->group_srl) continue;
-				executeQuery('module.insertModuleGrant', $args);
+				$output = executeQuery('module.insertModuleGrant', $args);
+				// Go on with the others. A grant without groups is open to everyone, and without transactions they would be lost too
+				if(!$output->toBool() && $result->toBool()) $result = $this->_createNotSavedError($name);
 			}
 		}
+
+		if($result->toBool()) $oDB->commit();
+		else $oDB->rollback();
+
+		return $result;
 	}
 
 	/**

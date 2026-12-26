@@ -386,6 +386,9 @@ class pageAdminController extends page
 			$document_srl = $output->get('document_srl');
 		}
 
+		// 오류 발생시 멈춤
+		if(!$output->toBool()) return $output;
+
 		if(!isset($this->module_info->{$target}) || (isset($this->module_info->{$target}) && $this->module_info->{$target} !== $document_srl))
 		{
 			$oModuleController = getController('module');
@@ -393,11 +396,9 @@ class pageAdminController extends page
 			$oModuleModel = getModel('module');
 			$module_info = $oModuleModel->getModuleInfoByModuleSrl($this->module_info->module_srl);
 			$module_info->{$target} = $document_srl;
-			$oModuleController->updateModule($module_info);
+			$module_output = $oModuleController->updateModule($module_info);
+			if(!$module_output->toBool()) return $module_output;
 		}
-
-		// 오류 발생시 멈춤
-		if(!$output->toBool()) return $output;
 
 		// 결과를 리턴
 		$this->add('mid', Context::get('mid'));

@@ -134,17 +134,8 @@ class boardAdminController extends board {
 		if(!$output->toBool()) return $output;
 
 		// for grant info, Register Admin ID
-		$oModuleController->deleteAdminId($args->module_srl);
-		if($args->admin_member)
-		{
-			$admin_members = explode(',',$args->admin_member);
-			for($i=0;$i<count($admin_members);$i++)
-			{
-				$admin_id = trim($admin_members[$i]);
-				if(!$admin_id) continue;
-				$oModuleController->insertAdminId($args->module_srl, $admin_id);
-			}
-		}
+		$output = $oModuleController->replaceAdminIds($args->module_srl, $args->admin_member);
+		if(!$output->toBool()) return $output;
 	}
 
 	/**

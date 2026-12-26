@@ -128,6 +128,8 @@ class moduleAdminController extends module
 		$module_args = new stdClass();
 		$module_args->module_srl = $module_srl;
 		$output = executeQueryArray('module.getModuleGrants', $module_args);
+		// Without them the copy would be open to everyone
+		if(!$output->toBool()) return $this->_returnByProc($isProc, 'msg_error_occured');
 		$grant = array();
 		if($output->data)
 		{
@@ -138,6 +140,7 @@ class moduleAdminController extends module
 		$extra_args = new stdClass();
 		$extra_args->module_srl = $module_srl;
 		$extra_output = executeQueryArray('module.getModuleExtraVars', $extra_args);
+		if(!$extra_output->toBool()) return $this->_returnByProc($isProc, 'msg_error_occured');
 		$extra_vars = new stdClass();
 		if($extra_output->toBool() && is_array($extra_output->data))
 		{
@@ -227,11 +230,29 @@ class moduleAdminController extends module
 			}
 
 			// Grant module permissions
-			if(count($grant) > 0) $oModuleController->insertModuleGrants($module_srl, $grant);
-			$oModuleController->insertModuleExtraVars($module_srl, $clone_vars);
-
-			if($moduleSkinVars) $oModuleController->insertModuleSkinVars($module_srl, $moduleSkinVars);
-			if($moduleMobileSkinVars) $oModuleController->insertModuleMobileSkinVars($module_srl, $moduleMobileSkinVars);
+			$output = $oModuleController->insertModuleGrants($module_srl, $grant);
+			// Without transactions the copy stays, so save as much of it as possible
+			$extra_output = $oModuleController->insertModuleExtraVars($module_srl, $clone_vars);
+			if(!$output || $output->toBool()) $output = $extra_output;
+			$is_failed = $output && !$output->toBool();
+			$is_saved = TRUE;
+			if($is_failed)
+			{
+				$oDB->rollback();
+				$copied_args = new stdClass();
+				$copied_args->module_srl = $module_srl;
+				$copied = $oDB->executeQuery('module.getMidInfo', $copied_args, NULL, 'master');
+				$is_saved = !empty($copied->data);
+			}
+			if($is_saved && $moduleSkinVars) $oModuleController->insertModuleSkinVars($module_srl, $moduleSkinVars);
+			if($is_saved && $moduleMobileSkinVars) $oModuleController->insertModuleMobileSkinVars($module_srl, $moduleMobileSkinVars);
+			if($is_failed)
+			{
+				// The menu cache was written before the rollback.
+				$menuConfig = $oModuleModel->getModuleConfig('menu');
+				getAdminController('menu')->makeXmlFile($menuConfig->unlinked_menu_srl);
+				return $this->_returnByProc($isProc, $output->getMessage());
+			}
 
 			$triggerObj->moduleSrlList[] = $module_srl;
 		}
@@ -239,6 +260,9 @@ class moduleAdminController extends module
 		$output = ModuleHandler::triggerCall('module.procModuleAdminCopyModule', 'after', $triggerObj);
 
 		$oDB->commit();
+
+		// Not the number of the original module, which the menu would take for the copy
+		if(!$isProc && count($errorLog) > 0) return;
 
 		if(count($errorLog) > 0)
 		{
@@ -292,19 +316,6 @@ class moduleAdminController extends module
 		$columnList = array('module_srl', 'module');
 		$module_info = $oModuleModel->getModuleInfoByModuleSrl($module_srl, $columnList);
 		if(!$module_info) return new BaseObject(-1,'msg_invalid_request');
-		// Register Admin ID
-		$oModuleController->deleteAdminId($module_srl);
-		$admin_member = Context::get('admin_member');
-		if($admin_member)
-		{
-			$admin_members = explode(',',$admin_member);
-			foreach($admin_members as $admin_id)
-			{
-				$admin_id = trim($admin_id);
-				if(!$admin_id) continue;
-				$oModuleController->insertAdminId($module_srl, $admin_id);
-			}
-		}
 		// List permissions
 		$xml_info = $oModuleModel->getModuleActionXML($module_info->module);
 
@@ -343,12 +354,39 @@ class moduleAdminController extends module
 			$grant->{$group_srls} = array(); // dead code????
 		}
 
-		// Stored in the DB
-		$args = new stdClass();
-		$args->module_srl = $module_srl;
-		$output = executeQuery('module.deleteModuleGrants', $args);
-		if(!$output->toBool()) return $output;
-		// Permissions stored in the DB
+		// Stored in the DB. If one of them fails, keep the current managers and permissions
+		$oDB = DB::getInstance();
+		$oDB->begin();
+		$result = $oModuleController->replaceAdminIds($module_srl, Context::get('admin_member'));
+		$output = $this->_replaceGrants($module_srl, $grant);
+		if($result->toBool()) $result = $output;
+		if(!$result->toBool())
+		{
+			$oDB->rollback();
+			return $result;
+		}
+		$oDB->commit();
+		$this->setMessage('success_registed');
+	}
+
+	/**
+	 * @brief Save the permissions of a grant screen in place of the current ones. Unlike insertModuleGrants(), it keeps the one for all users (0)
+	 * @param int $module_srl
+	 * @param object $grant lists of group_srl by the name of the grant
+	 * @return object
+	 */
+	protected function _replaceGrants($module_srl, $grant)
+	{
+		$oDB = DB::getInstance();
+		$oDB->begin();
+
+		$result = getController('module')->deleteModuleGrants($module_srl);
+		if(!$result->toBool())
+		{
+			$oDB->rollback();
+			return $this->_createNotSavedError();
+		}
+
 		foreach($grant as $grant_name => $group_srls)
 		{
 			foreach($group_srls as $val)
@@ -358,10 +396,15 @@ class moduleAdminController extends module
 				$args->name = $grant_name;
 				$args->group_srl = $val;
 				$output = executeQuery('module.insertModuleGrant', $args);
-				if(!$output->toBool()) return $output;
+				// Go on with the others, because without transactions they would be lost too
+				if(!$output->toBool() && $result->toBool()) $result = $this->_createNotSavedError($grant_name);
 			}
 		}
-		$this->setMessage('success_registed');
+
+		if($result->toBool()) $oDB->commit();
+		else $oDB->rollback();
+
+		return $result;
 	}
 
 	/**
@@ -544,6 +587,7 @@ class moduleAdminController extends module
 			}
 		}
 
+		$errors = array();
 		foreach($module_srls as $module_srl)
 		{
 			$module_info = $oModuleModel->getModuleInfoByModuleSrl($module_srl, $columnList);
@@ -553,7 +597,9 @@ class moduleAdminController extends module
 				$module_info->{$val} = $vars->{$val};
 			}
 			$output = $oModuleController->updateModule($module_info);
+			if(!$output->toBool()) $errors[] = Context::getLang($output->getMessage());
 		}
+		if($errors) return new BaseObject(-1, implode(' ', array_unique($errors)));
 
 		$this->setMessage('success_registed');
 		if(!in_array(Context::getRequestMethod(),array('XMLRPC','JSON')))
@@ -631,27 +677,21 @@ class moduleAdminController extends module
 			$grant->{$group_srls} = array(); // dead code, too??
 		}
 
-		// Stored in the DB
+		// Stored in the DB. If one of them fails, keep the current permissions of all the modules
+		$oDB = DB::getInstance();
+		$oDB->begin();
+		$result = new BaseObject();
 		foreach($modules as $module_srl)
 		{
-			$args = new stdClass();
-			$args->module_srl = $module_srl;
-			$output = executeQuery('module.deleteModuleGrants', $args);
-			if(!$output->toBool()) continue;
-			// Permissions stored in the DB
-			foreach($grant as $grant_name => $group_srls)
-			{
-				foreach($group_srls as $val)
-				{
-					$args = new stdClass();
-					$args->module_srl = $module_srl;
-					$args->name = $grant_name;
-					$args->group_srl = $val;
-					$output = executeQuery('module.insertModuleGrant', $args);
-					if(!$output->toBool()) return $output;
-				}
-			}
+			$output = $this->_replaceGrants($module_srl, $grant);
+			if($result->toBool()) $result = $output;
 		}
+		if(!$result->toBool())
+		{
+			$oDB->rollback();
+			return $result;
+		}
+		$oDB->commit();
 		$this->setMessage('success_registed');
 		if(!in_array(Context::getRequestMethod(),array('XMLRPC','JSON')))
 		{
