@@ -142,6 +142,11 @@ class widgetController extends widget
 		if($oDocument->isExists() && $oDocument->document_srl == $obj->document_srl)
 		{
 			if(!$oDocument->isGranted()) return new BaseObject(-1, 'msg_not_permitted');
+			// A copied page shows the documents of the original page. Edit them where they are instead of moving them to this page
+			$obj->module_srl = $oDocument->get('module_srl');
+			$origin_info = $oModuleModel->getModuleInfoByModuleSrl($obj->module_srl);
+			// Only the content is sent here, so a post of a board would lose its status, title and category
+			if($origin_info->module != 'page' && !$oLayoutModel->getLayout($obj->module_srl)) return new BaseObject(-1, 'msg_invalid_request');
 			$output = $oDocumentController->updateDocument($oDocument, $obj);
 		}
 		else

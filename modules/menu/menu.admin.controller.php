@@ -1691,7 +1691,17 @@ class menuAdminController extends menu
 
 		$oModuleModel = getModel('module');
 		$menuInfo = $oMenuModel->getMenu($itemInfo->menu_srl);
+		// If the menu could not be read, its site is not known. The module and the administrator of another site would be used
+		if(!isset($menuInfo->site_srl))
+		{
+			return new BaseObject(-1, 'msg_error_occured');
+		}
 		$moduleInfo = $oModuleModel->getModuleInfoByMid($itemInfo->url, $menuInfo->site_srl);
+		// A module which could not be read is not a link
+		if(!$moduleInfo->module_srl && DB::getInstance()->isError())
+		{
+			return new BaseObject(-1, 'msg_error_occured');
+		}
 		if($moduleInfo->module_srl)
 		{
 			$isManager = $oModuleModel->isModuleManager($moduleInfo->module_srl);

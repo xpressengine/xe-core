@@ -2084,7 +2084,8 @@ class moduleModel extends module
 			}
 			else
 			{
-				$is_manager = $this->isSiteAdmin($logged_info);
+				// A number without a module belongs to the current site, but after a failed query it is not known whether it has one
+				$is_manager = !DB::getInstance()->isError() && $this->isSiteAdmin($logged_info);
 			}
 			if(!$is_manager) return false;
 		}
@@ -2129,8 +2130,18 @@ class moduleModel extends module
 		else
 		{
 			// If module_srl exists
+			// isSiteAdmin() looks at the current site if the site of the module is not given, so find it when the caller left it out
+			$site_srl = $module_info->site_srl;
+			$is_site_known = isset($site_srl);
+			if(!$is_site_known && $member_info->member_srl && $member_info->is_admin != 'Y')
+			{
+				// It is 0 for the default site, and not set if the module could not be found. Nobody is the administrator of an unknown site
+				$stored_info = $this->getModuleInfoByModuleSrl($module_srl);
+				$is_site_known = isset($stored_info->site_srl);
+				$site_srl = $stored_info->site_srl;
+			}
 			// Get a type of granted permission
-			$grant->access = $grant->manager = $grant->is_site_admin = ($member_info->is_admin=='Y'||$this->isSiteAdmin($member_info, $module_info->site_srl))?true:false;
+			$grant->access = $grant->manager = $grant->is_site_admin = ($member_info->is_admin=='Y'||($is_site_known && $this->isSiteAdmin($member_info, $site_srl)))?true:false;
 			$grant->is_admin = ($member_info->is_admin == 'Y') ? true : false;
 			// If a just logged-in member is, check if the member is a module administrator
 			if(!$grant->manager && $member_info->member_srl)
