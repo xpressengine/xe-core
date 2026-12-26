@@ -34,11 +34,22 @@ class pageView extends page
 				{
 					$this->cache_file = sprintf("%sfiles/cache/opage/%d.%s.cache.php", _XE_PATH_, $this->module_info->module_srl, Context::getSslStatus());
 					$this->interval = (int)($this->module_info->page_caching_interval);
-					// The settings of other modules can have the same names, but anyone who manages them can save those
-					if($this->module_info->module == 'page') $this->path = $this->module_info->path;
+					$this->path = $this->_getStoredPath('path');
 					break;
 				}
 		}
+	}
+
+	/**
+	 * @brief The path in the settings of the page. $this->module_info can also have skin settings and settings of other modules with the same name,
+	 * and those can be saved by anyone who manages the module
+	 */
+	protected function _getStoredPath($name)
+	{
+		$oModuleModel = getModel('module');
+		$module_info = $oModuleModel->getModuleInfoByModuleSrl($this->module_info->module_srl);
+		if($module_info->module != 'page' || $module_info->page_type != 'OUTSIDE') return '';
+		return $module_info->{$name};
 	}
 
 	/**
