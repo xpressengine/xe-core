@@ -139,6 +139,18 @@
 		<value xml:lang="jp"><![CDATA[外部ドキュメントの位置]]></value>
 		<value xml:lang="zh-TW"><![CDATA[外連文章位置]]></value>
 	</item>
+	<item name="msg_external_page_unavailable">
+		<value xml:lang="ko"><![CDATA[외부 페이지를 일시적으로 불러올 수 없습니다.]]></value>
+		<value xml:lang="en"><![CDATA[The external page is temporarily unavailable.]]></value>
+		<value xml:lang="jp"><![CDATA[一時的に外部ページを読み込めません。]]></value>
+		<value xml:lang="zh-TW"><![CDATA[暫時無法載入外部頁面。]]></value>
+	</item>
+	<item name="msg_external_page_expiry_failed">
+		<value xml:lang="ko"><![CDATA[일부 외부 페이지 캐시를 만료하지 못했습니다. 캐시 파일 권한을 확인하고 다시 시도해 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[Some external page cache files could not be expired. Check the file permissions and try again.]]></value>
+		<value xml:lang="jp"><![CDATA[外部ページのキャッシュの一部を無効にできませんでした。ファイルの権限を確認して再試行してください。]]></value>
+		<value xml:lang="zh-TW"><![CDATA[無法使部分外部頁面快取失效。請檢查檔案權限後再試一次。]]></value>
+	</item>
 	<item name="about_opage">
 		<value xml:lang="ko"><![CDATA[XE가 아닌 외부 HTML 또는 PHP 파일을 삽입할 수 있습니다. 절대경로, 상대경로를 이용할 수 있으며 http:// 로 시작할 경우 서버 외부의 페이지도 표시할 수 있습니다]]></value>
 		<value xml:lang="en"><![CDATA[This module enables to use external html or php files in XE. It allows absolute or relative path, and if the url starts with 'http://' , it can display the external page of the server.]]></value>
