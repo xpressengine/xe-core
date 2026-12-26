@@ -468,71 +468,44 @@ class moduleAdminController extends module
 			unset($obj->mid);
 			unset($obj->module);
 			unset($obj->_mode);
-			// Separately handle if a type of extra_vars is an image in the original skin_info
+			$old_images = $uploads = array();
 			if($skin_info->extra_vars)
 			{
 				foreach($skin_info->extra_vars as $vars)
 				{
-					if($vars->type!='image') continue;
+					if($vars->type != 'image') continue;
 
-					$image_obj = $obj->{$vars->name};
-					// Get a variable to delete
-					$del_var = $obj->{"del_".$vars->name};
-					unset($obj->{"del_".$vars->name});
-					if($del_var == 'Y')
-					{
-						$this->removeSkinImage($module_info->module_srl, $skin_vars[$vars->name]->value);
-						continue;
-					}
-					// Use the previous data if not uploaded
-					if(!$image_obj['tmp_name'])
-					{
-						$obj->{$vars->name} = $skin_vars[$vars->name]->value;
-						continue;
-					}
-					// Ignore if the file is not successfully uploaded
-					if(!is_uploaded_file($image_obj['tmp_name']) || !checkUploadedFile($image_obj['tmp_name']))
-					{
-						unset($obj->{$vars->name});
-						continue;
-					}
-					// Ignore if the file is not an image
-					if(!preg_match("/\.(jpg|jpeg|gif|png)$/i", $image_obj['name']))
-					{
-						unset($obj->{$vars->name});
-						continue;
-					}
-					// Upload the file to a path
-					$path = sprintf("./files/attach/images/%s/", $module_srl);
-					// Create a directory
-					if(!FileHandler::makeDir($path)) return false;
+					$name = $vars->name;
+					$image = isset($obj->$name) ? $obj->$name : NULL;
+					$old = isset($skin_vars[$name]->value) ? $skin_vars[$name]->value : NULL;
+					$delete = isset($obj->{'del_'.$name}) && $obj->{'del_'.$name} == 'Y';
+					unset($obj->{'del_'.$name}, $obj->$name);
 
-					$filename = $path.$image_obj['name'];
-					// Move the file
-					if(!move_uploaded_file($image_obj['tmp_name'], $filename))
+					if(!$delete)
 					{
-						unset($obj->{$vars->name});
-						continue;
+						if(!is_array($image) || (isset($image['error']) && $image['error'] == UPLOAD_ERR_NO_FILE))
+						{
+							if($old) $obj->$name = $old;
+							continue;
+						}
+						$file = $this->storeSkinImage($module_info->module_srl, $image);
+						if(!$file)
+						{
+							foreach($uploads as $uploaded) FileHandler::removeFile($uploaded);
+							Context::loadLang(_XE_PATH_ . 'modules/file/lang');
+							return new BaseObject(-1, 'msg_file_upload_error');
+						}
+						$uploads[] = $file;
+						$obj->$name = $file;
 					}
-					// Upload the file
-					$this->removeSkinImage($module_info->module_srl, $skin_vars[$vars->name]->value);
-					// Change a variable
-					unset($obj->{$vars->name});
-					$obj->{$vars->name} = $filename;
+					if($old && dirname($old) === './files/attach/images/' . $module_info->module_srl)
+					{
+						$old_images[$old] = $old;
+					}
 				}
 			}
-			// Load the entire skin of the module and then remove the image
-			/*
-			if($skin_info->extra_vars) {
-			foreach($skin_info->extra_vars as $vars) {
-			if($vars->type!='image') continue;
-			$value = $skin_vars[$vars->name];
-			if(file_exists($value)) @unlink($value);
-			}
-			}
-			*/
-			$oModuleController = getController('module');
 
+			$oModuleController = getController('module');
 			if($mode === 'M')
 			{
 				$output = $oModuleController->insertModuleMobileSkinVars($module_srl, $obj);
@@ -541,10 +514,12 @@ class moduleAdminController extends module
 			{
 				$output = $oModuleController->insertModuleSkinVars($module_srl, $obj);
 			}
-			if(!$output->toBool())
+
+			if($old_images || $uploads)
 			{
-				return $output;
+				$this->finishSkinImages($output->toBool(), $old_images, $uploads);
 			}
+			if(!$output->toBool()) return $output;
 		}
 
 		$this->setMessage('success_saved');
@@ -552,14 +527,51 @@ class moduleAdminController extends module
 	}
 
 	/**
-	 * @brief Remove an image of the skin settings, only from the folder the images are uploaded to
+	 * Reserve a new path so the current image survives a failed save.
 	 */
-	private function removeSkinImage($module_srl, $filename)
+	private function storeSkinImage($module_srl, $image)
 	{
-		if(dirname($filename) === './files/attach/images/' . $module_srl)
+		if(empty($image['name']) || basename($image['name']) !== $image['name']) return FALSE;
+		if(empty($image['tmp_name']) || !empty($image['error']) || !is_uploaded_file($image['tmp_name'])) return FALSE;
+		if(!preg_match('/\.(jpg|jpeg|gif|png)$/i', $image['name'], $match) || !checkUploadedFile($image['tmp_name'])) return FALSE;
+
+		$dir = './files/attach/images/' . $module_srl . '/';
+		if(!FileHandler::makeDir($dir)) return FALSE;
+		$file = $dir . $image['name'];
+		$handle = @fopen($file, 'x');
+		if(!$handle)
 		{
-			FileHandler::removeFile($filename);
+			$file = $dir . uniqid('skin_', TRUE) . $match[0];
+			$handle = @fopen($file, 'x');
 		}
+		if(!$handle) return FALSE;
+		fclose($handle);
+		if(move_uploaded_file($image['tmp_name'], $file)) return $file;
+		FileHandler::removeFile($file);
+		return FALSE;
+	}
+
+	/**
+	 * Copies and mobile skins may still use the previous image.
+	 */
+	private function finishSkinImages($saved, $old_images, $uploads)
+	{
+		$db = DB::getInstance();
+		$cleanup = function($committed) use ($db, $saved, $old_images, $uploads)
+		{
+			$files = ($saved && $committed) ? $old_images : $uploads;
+			foreach($files as $file)
+			{
+				$args = (object)array('value' => $file);
+				foreach(array('module.getSkinImageCount', 'module.getMobileSkinImageCount') as $query)
+				{
+					$refs = $db->executeQuery($query, $args, NULL, 'master');
+					if(!$refs->toBool() || !isset($refs->data->count) || (string)$refs->data->count !== '0') continue 2;
+				}
+				FileHandler::removeFile($file);
+			}
+		};
+		if(!$db->onTransactionEnd($cleanup)) $cleanup(TRUE);
 	}
 
 	/**
