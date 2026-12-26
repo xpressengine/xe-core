@@ -197,6 +197,32 @@ class fileAdminModel extends file
 			}
 		}
 	}
+
+	/**
+	 * Get the attachments that are saved under a module but belong to posts or comments of other modules
+	 *
+	 * An upload can be saved under a different module, such as one of the same name in another site.
+	 * The post decides the owner. For a comment, it is the post that the comment is on.
+	 *
+	 * @param int $module_srl
+	 * @return BaseObject The list is in 'file_srls'. An error means that the owners are unknown, not that there are none
+	 */
+	function getFilesOfOtherModules($module_srl)
+	{
+		$args = new stdClass();
+		$args->module_srl = $module_srl;
+		$file_srls = array();
+		foreach(array('file.getFilesOfOtherModuleDocuments', 'file.getFilesOfOtherModuleComments') as $query)
+		{
+			$output = DB::getInstance()->executeQuery($query, $args, NULL, 'master');
+			if(!$output->toBool()) return new BaseObject(-1, 'msg_file_owner_unknown');
+			foreach(is_object($output->data) ? array($output->data) : (array)$output->data as $file) $file_srls[] = $file->file_srl;
+		}
+
+		$output = new BaseObject();
+		$output->add('file_srls', $file_srls);
+		return $output;
+	}
 }
 /* End of file file.admin.model.php */
 /* Location: ./modules/file/file.admin.model.php */

@@ -310,7 +310,9 @@ class fileController extends file
 				$columnList = array('module_srl', 'site_srl');
 				$module_info = $oModuleModel->getModuleInfoByModuleSrl($file_obj->module_srl, $columnList);
 
-				if(!$oModuleModel->isSiteAdmin($logged_info, $module_info->site_srl))
+				// NULL means the site of this request. Do not use it for a module which is gone
+				$site_srl = $file_obj->module_srl ? (int)$module_info->site_srl : NULL;
+				if(!$oModuleModel->isSiteAdmin($logged_info, $site_srl))
 				{
 					$oMemberModel =& getModel('member');
 					$member_groups = $oMemberModel->getMemberGroups($logged_info->member_srl, $module_info->site_srl);

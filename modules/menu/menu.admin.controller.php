@@ -324,6 +324,16 @@ class menuAdminController extends menu
 			return $output;
 		}
 
+		foreach($output->data as $itemInfo)
+		{
+			$check = $this->_checkModuleFiles($menuInfo, (array)$itemInfo);
+			if(!$check->toBool())
+			{
+				$oDB->rollback();
+				return $check;
+			}
+		}
+
 		$oModuleController = getController('module');
 		$oModuleModel = getModel('module');
 
@@ -901,15 +911,19 @@ class menuAdminController extends menu
 			return new BaseObject(-1, 'msg_cannot_delete_homemenu');
 		}
 
+		// Menu items are deleted before their modules
+		$output = $this->_checkModuleFiles($menuInfo, $originMenu);
+		if(!$output->toBool()) return $output;
+
 		$oDB = DB::getInstance();
 		$oDB->begin();
 
-		$this->_recursiveDeleteMenuItem($oDB, $menuInfo, $originMenu);
-
-		$oDB->commit();
+		$output = $this->_recursiveDeleteMenuItem($oDB, $menuInfo, $originMenu);
+		if($output->toBool()) $oDB->commit();
 
 		// recreate menu cache file
 		$this->makeXmlFile($args->menu_srl);
+		if(!$output->toBool()) return $output;
 
 		$this->add('xml_file', $xml_file);
 		$this->add('menu_title', $menu_title);
@@ -1003,9 +1017,37 @@ class menuAdminController extends menu
 		{
 			foreach($node['list'] AS $key=>$value)
 			{
-				$this->_recursiveDeleteMenuItem($oDB, $menuInfo, $value);
+				$output = $this->_recursiveDeleteMenuItem($oDB, $menuInfo, $value);
+				if(!$output->toBool()) return $output;
 			}
 		}
+		return $output;
+	}
+
+	/**
+	 * Check that the owners of the attachments can be read for every module to be deleted with a menu item
+	 */
+	private function _checkModuleFiles($menuInfo, $node)
+	{
+		if($node['is_shortcut'] != 'Y' && strncasecmp('http', $node['url'], 4) !== 0)
+		{
+			$moduleInfo = getModel('module')->getModuleInfoByMid($node['url'], $menuInfo->site_srl);
+			if($moduleInfo->module_srl)
+			{
+				$output = getAdminModel('file')->getFilesOfOtherModules($moduleInfo->module_srl);
+				if(!$output->toBool()) return $output;
+			}
+		}
+
+		if(is_array($node['list']))
+		{
+			foreach($node['list'] as $value)
+			{
+				$output = $this->_checkModuleFiles($menuInfo, $value);
+				if(!$output->toBool()) return $output;
+			}
+		}
+		return new BaseObject();
 	}
 
 	/**

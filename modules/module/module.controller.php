@@ -779,6 +779,10 @@ class moduleController extends module
 		$start_module = $oModuleModel->getSiteInfo(0, $columnList);
 		if($module_srl == $start_module->index_module_srl) return new BaseObject(-1, 'msg_cannot_delete_startmodule');
 
+		// Stop while everything is still there. Not every DB can roll back
+		$output = getAdminModel('file')->getFilesOfOtherModules($module_srl);
+		if(!$output->toBool()) return $output;
+
 		// Call a trigger (before)
 		$trigger_obj = new stdClass();
 		$trigger_obj->module_srl = $module_srl;

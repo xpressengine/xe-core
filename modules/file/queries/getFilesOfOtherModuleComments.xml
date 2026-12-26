@@ -1,0 +1,16 @@
+<query id="getFilesOfOtherModuleComments" action="select">
+    <tables>
+        <table name="files" alias="files" />
+        <table name="comments" alias="comments" />
+        <table name="documents" alias="documents" />
+    </tables>
+    <columns>
+        <column name="files.file_srl" />
+    </columns>
+    <conditions>
+        <condition operation="equal" column="files.module_srl" var="module_srl" filter="number" notnull="notnull" />
+        <condition operation="equal" column="comments.comment_srl" default="files.upload_target_srl" pipe="and" />
+        <condition operation="equal" column="documents.document_srl" default="comments.document_srl" pipe="and" />
+        <condition operation="notequal" column="documents.module_srl" var="module_srl" filter="number" notnull="notnull" pipe="and" />
+    </conditions>
+</query>

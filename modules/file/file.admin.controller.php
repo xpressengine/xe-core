@@ -22,6 +22,11 @@ class fileAdminController extends file
 	 */
 	function deleteModuleFiles($module_srl)
 	{
+		// Posts and comments that stay in other modules keep their attachments
+		$output = getAdminModel('file')->getFilesOfOtherModules($module_srl);
+		if(!$output->toBool()) return $output;
+		$kept = array_flip($output->get('file_srls'));
+
 		// Get a full list of attachments
 		$args = new stdClass();
 		$args->module_srl = $module_srl;
@@ -29,14 +34,24 @@ class fileAdminController extends file
 		// A delayed replica can still list files of posts that have moved away.
 		$output = DB::getInstance()->executeQuery('file.getModuleFiles', $args, $columnList, 'master');
 		if(!$output->toBool()) return $output;
-		$files = is_object($output->data) ? array($output->data) : $output->data;
+		$files = is_object($output->data) ? array($output->data) : (array)$output->data;
+		$file_srls = $paths = array();
+		foreach($files as $file)
+		{
+			if(isset($kept[$file->file_srl])) continue;
+			if($kept) $file_srls[] = $file->file_srl;
+			$paths[] = $file->uploaded_filename;
+		}
 		// Remove from the DB
-		$args->module_srl = $module_srl;
-		$output = executeQuery('file.deleteModuleFiles', $args);
-		if(!$output->toBool()) return $output;
+		foreach($kept ? array_chunk($file_srls, 1000) : array(NULL) as $chunk)
+		{
+			$args->file_srls = $chunk;
+			$output = executeQuery($kept ? 'file.deleteModuleFilesBySrl' : 'file.deleteModuleFiles', $args);
+			if(!$output->toBool()) return $output;
+		}
 		// A copied module can still use an image in the original module's directory.
 		$db = DB::getInstance();
-		$cleanup = function($committed) use ($db, $module_srl)
+		$cleanup = function($committed) use ($db, $module_srl, $paths)
 		{
 			if(!$committed) return;
 			foreach(array('images', 'binaries') as $type)
@@ -60,22 +75,33 @@ class fileAdminController extends file
 				}
 				FileHandler::removeDir($args->path);
 			}
+
+			// Remove the other files one by one, unless another attachment uses the same file
+			$searches = $rest = $directories = array();
+			foreach($paths as $path)
+			{
+				if(!FileHandler::exists($path)) continue;
+				if(preg_match('@^\./files/attach/(?:images|binaries)/' . (int)$module_srl . '/@', $path, $match)) $searches[$match[0]][$path] = $path;
+				else $rest[$path] = $path;
+			}
+			// One search is enough for a directory of this module. The paths have no index
+			foreach(array_merge($searches, array_chunk($rest, 1000, TRUE)) as $directory => $chunk)
+			{
+				$args = new stdClass();
+				if(is_string($directory)) $args->path = $directory;
+				else $args->uploaded_filename = array_values($chunk);
+				$refs = $db->executeQuery('file.getFilePaths', $args, NULL, 'master');
+				if(!$refs->toBool()) continue;
+				foreach(is_object($refs->data) ? array($refs->data) : (array)$refs->data as $ref) unset($chunk[$ref->uploaded_filename]);
+				foreach($chunk as $path)
+				{
+					FileHandler::removeFile($path);
+					$directories[dirname($path)] = TRUE;
+				}
+			}
+			foreach(array_keys($directories) as $directory) FileHandler::removeBlankDir($directory);
 		};
 		if(!$db->onTransactionEnd($cleanup)) $cleanup(TRUE);
-
-		// Remove the file list obtained from the DB
-		$path = array();
-		$cnt = count($files);
-		for($i=0;$i<$cnt;$i++)
-		{
-			$uploaded_filename = $files[$i]->uploaded_filename;
-			FileHandler::removeFile($uploaded_filename);
-
-			$path_info = pathinfo($uploaded_filename);
-			if(!in_array($path_info['dirname'], $path)) $path[] = $path_info['dirname'];
-		}
-		// Remove a file directory of the document
-		for($i=0;$i<count($path);$i++) FileHandler::removeBlankDir($path[$i]);
 
 		return $output;
 	}
