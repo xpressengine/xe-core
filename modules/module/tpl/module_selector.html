@@ -7,6 +7,7 @@
 	<input type="hidden" name="act" value="dispModuleSelectList" />
 	<input type="hidden" name="id" value="{$id}" />
 	<input type="hidden" name="type" value="{$type}" />
+	<input type="hidden" name="document_target" value="Y" cond="$document_target == 'Y'" />
 	<input type="hidden" name="vid" value="{$vid}" />
 	<div class="x_control-group" cond="$site_count && $logged_info->is_admin == 'Y'">
 		<label class="x_control-label" for="site_keyword">{$lang->virtual_site}</label>

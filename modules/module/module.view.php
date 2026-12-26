@@ -48,6 +48,7 @@ class moduleView extends module
 		$selected_module = Context::get('selected_module');
 		$site_module_info = Context::get('site_module_info');
 		$site_keyword = Context::get('site_keyword');
+		$document_target = Context::get('document_target') == 'Y';
 
 		$output = executeQuery('module.getSiteCount');
 		$site_count = $output->data->count;
@@ -80,7 +81,8 @@ class moduleView extends module
 			$module = trim($val->module);
 			if(!$module) continue;
 
-			if(!$oModuleModel->getGrant($val, $logged_info)->access)
+			// To move or copy documents, show only the modules that can take them
+			if($document_target ? !getModel('document')->isDocumentTarget($val, $logged_info) : !$oModuleModel->getGrant($val, $logged_info)->access)
 			{
 				continue;
 			}
