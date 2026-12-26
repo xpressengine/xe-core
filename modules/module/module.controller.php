@@ -684,6 +684,12 @@ class moduleController extends module
 		if(!$site_srl) $args->site_srl = $site_module_info->site_srl;
 		else $args->site_srl = $site_srl;
 
+		// A menu item of another site belongs to a different module with the same mid
+		if((int)$output->site_srl !== (int)$args->site_srl)
+		{
+			return $this->onlyDeleteModule($module_srl);
+		}
+
 		unset($output);
 
 		$oMenuAdminModel = getAdminModel('menu');
