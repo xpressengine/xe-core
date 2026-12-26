@@ -8,10 +8,17 @@ if(!defined('__XE__')) exit;
 class XEAttachmentTransfer
 {
 	private $created = array();
+	private $missing = array();
+	private $skipped = array();
 	private $retired = array();
 	private $undo;
 	private $aliases = array();
 	private $categories = array();
+
+	function getSkippedDocuments()
+	{
+		return $this->skipped;
+	}
 
 	/**
 	 * @param bool $compensate Record undo steps for moves without database rollback.
@@ -90,9 +97,10 @@ class XEAttachmentTransfer
 	 *
 	 * @param array $document_srl_list
 	 * @param bool $require_documents Refuse a document that does not exist. Empty numbers are always skipped.
-	 * @return object If attachments are missing, unreadable_srls lists the documents to repair.
+	 * @param XEAttachmentTransfer|null $selection Track pre-existing gaps for an interactive copy only.
+	 * @return object If attachments cannot be copied, unreadable_srls lists the documents to repair.
 	 */
-	static function checkOriginals($document_srl_list, $require_documents = FALSE)
+	static function checkOriginals($document_srl_list, $require_documents = FALSE, $selection = NULL)
 	{
 		$oDocumentModel = getModel('document');
 		$unreadable = array();
@@ -114,7 +122,13 @@ class XEAttachmentTransfer
 				// Paths outside ./files/ belong to storage extensions.
 				if(strpos($file->uploaded_filename, './files/') !== 0) continue;
 				$path = FileHandler::getRealPath($file->uploaded_filename);
-				if(!is_file($path) || !is_readable($path)) $unreadable[$oDocument->document_srl] = (int)$oDocument->document_srl;
+				if(is_file($path) && is_readable($path)) continue;
+				if($selection && !is_link($path) && self::isMissing($file->uploaded_filename))
+				{
+					$selection->missing[$file->file_srl] = array($file->uploaded_filename, (int)$oDocument->document_srl);
+					continue;
+				}
+				$unreadable[$oDocument->document_srl] = (int)$oDocument->document_srl;
 			}
 		}
 		if(!$unreadable) return new BaseObject();
@@ -212,7 +226,7 @@ class XEAttachmentTransfer
 	/**
 	 * Both document and reply copies go through the installed file controller.
 	 * A move keeps the record and path of a missing original so that a restored
-	 * backup is found again. A copy fails.
+	 * backup is found again. Only an interactive copy may omit a known gap.
 	 *
 	 * @param object[] $files Source attachment records.
 	 * @param int|string $module_srl Destination module.
@@ -236,6 +250,17 @@ class XEAttachmentTransfer
 		$ids = array();
 		foreach($files as $file)
 		{
+			// A new failure after preflight must still abort the operation.
+			if(!$moving && isset($this->missing[$file->file_srl]))
+			{
+				list($original, $document_srl) = $this->missing[$file->file_srl];
+				clearstatcache();
+				if($file->uploaded_filename === $original && !is_link(FileHandler::getRealPath($original)) && self::isMissing($original))
+				{
+					$this->skipped[$document_srl] = $document_srl;
+					continue;
+				}
+			}
 			if($moving && self::isMissing($file->uploaded_filename))
 			{
 				$result = $this->moveRecord($file, $module_srl, $file->uploaded_filename);

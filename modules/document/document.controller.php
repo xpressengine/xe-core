@@ -2364,11 +2364,20 @@ class documentController extends document
 		{
 			if(!$module_srl) return new BaseObject(-1, 'fail_to_move');
 
-			$output = $oDocumentAdminController->copyDocumentModule($document_srl_list, $module_srl, $category_srl);
+			// Keep replacement controllers on their existing copy contract.
+			if(get_class($oDocumentAdminController) === 'documentAdminController' && method_exists($oDocumentAdminController, 'copySelectedDocuments'))
+			{
+				$output = $oDocumentAdminController->copySelectedDocuments($document_srl_list, $module_srl, $category_srl);
+			}
+			else
+			{
+				$output = $oDocumentAdminController->copyDocumentModule($document_srl_list, $module_srl, $category_srl);
+			}
 			// Other errors can carry the query and the driver's text.
-			if(!$output->toBool()) return $output->get('unreadable_srls') ? $output : new BaseObject(-1, 'fail_to_move');
+			if(!$output->toBool()) return $output->get('unreadable_srls') ? $output : new BaseObject(-1, 'msg_copy_failed');
 
-			$msg_code = 'success_copied';
+			$skipped = $output->get('skipped_attachment_documents');
+			$msg_code = $skipped ? sprintf(Context::getLang('msg_copied_without_missing_files'), implode(', ', $skipped)) : 'success_copied';
 		}
 		else if($type =='delete')
 		{

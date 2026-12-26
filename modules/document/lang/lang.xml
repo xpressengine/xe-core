@@ -329,6 +329,14 @@
 		<value xml:lang="tr"><![CDATA[Taşınamıyor]]></value>
 		<value xml:lang="vi"><![CDATA[Không thể di chuyển]]></value>
 	</item>
+	<item name="msg_copy_failed">
+		<value xml:lang="ko"><![CDATA[복사를 마치지 못했습니다. 다시 시도하기 전에 대상 게시판을 확인해 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[The copy did not finish. Check the destination board before retrying.]]></value>
+	</item>
+	<item name="msg_copied_without_missing_files">
+		<value xml:lang="ko"><![CDATA[글을 복사했습니다. 서버에 없던 첨부 파일은 제외했고 본문과 댓글의 해당 링크는 그대로 두었습니다. 해당 글 번호는 %s입니다.]]></value>
+		<value xml:lang="en"><![CDATA[Copied the posts. Files already missing on the server were skipped. Their links in posts and comments remain unchanged. Affected post IDs are %s.]]></value>
+	</item>
 	<item name="msg_copy_attachment_unreadable">
 		<value xml:lang="ko"><![CDATA[첨부 파일의 원본이 서버에 없거나 읽을 수 없는 글이 있어 복사하지 않았습니다. 글 번호: %s]]></value>
 		<value xml:lang="en"><![CDATA[Nothing was copied because some attached files are missing or unreadable on the server. Document number: %s]]></value>
