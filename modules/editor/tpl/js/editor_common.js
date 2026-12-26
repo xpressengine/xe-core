@@ -101,7 +101,15 @@ function _editorAutoSave(exe, callback) {
 
 				notify(auto_saved_msg);
 				if(jQuery.isFunction(callback)) callback(jQuery.extend({}, params, {auto_saved_msg:auto_saved_msg}));
-			}, undefined, undefined, undefined, release, function(response) {
+			}, undefined, undefined, undefined, function() {
+				// A transport failure finishes the request without an XML response.
+				if(released) return;
+				release();
+				if(state !== editorAutoSaveObj) return;
+				if(window.auto_save_unconfirmed_msg) notify(window.auto_save_unconfirmed_msg);
+				else jQuery("#editor_autosaved_message_"+editor_sequence).empty().hide();
+			}, function(response) {
+				release();
 				// The timer retries every 50 seconds. An alert would interrupt the writer each time.
 				if(state === editorAutoSaveObj) notify(response.message);
 			});
