@@ -101,22 +101,49 @@ class UploadFileFilter
 			return true;
 		}
 
-		if($mimetype !== 'application/octet-stream') return false;
 		if(preg_match('/^(?:\xEF\xBB\xBF)?\s*</', $head)) return false;
-		if($ext === 'mp4' && substr($head, 4, 4) === 'ftyp')
+		if($ext === 'mp3' && ($mimetype === 'application/octet-stream' || $mimetype === 'application/x-font-gdos'))
+		{
+			return self::_hasMp3Frames($head);
+		}
+		if($ext === 'mp4' && $mimetype === 'application/octet-stream' && substr($head, 4, 4) === 'ftyp')
 		{
 			$box = unpack('Nsize', substr($head, 0, 4));
 			return $box['size'] >= 16 && $box['size'] <= strlen($head) && $box['size'] % 4 === 0
 				&& in_array(substr($head, 8, 4), array('iso5', 'iso6', 'XAVC'), true);
 		}
-		if($ext === 'mp3' && preg_match('/\xFF[\xE2\xE3\xF2\xF3\xFA\xFB]/', $head, $frame, PREG_OFFSET_CAPTURE))
+		return false;
+	}
+
+	// A clipped MP3 can start between frames. Some fileinfo builds also
+	// identify silent MP3s as fonts. Require three aligned Layer III headers.
+	protected static function _hasMp3Frames($head)
+	{
+		$rates = array(44100, 48000, 32000);
+		$mpeg1 = array(0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0);
+		$mpeg2 = array(0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0);
+		$length = strlen($head);
+		$offset = 0;
+		while(($pos = strpos($head, "\xFF", $offset)) !== false && $pos + 4 <= $length)
 		{
-			// Retry fileinfo at the first complete MPEG Layer III frame.
-			$info = finfo_open(FILEINFO_MIME_TYPE);
-			if(!$info) return false;
-			$type = finfo_buffer($info, substr($head, $frame[0][1]));
-			finfo_close($info);
-			return $type === 'audio/mpeg';
+			$offset = $pos + 1;
+			$header = ord($head[$pos + 1]) & 0xFE;
+			if($header !== 0xFA && $header !== 0xF2 && $header !== 0xE2) continue;
+			$index = (ord($head[$pos + 2]) >> 2) & 3;
+			if($index === 3) continue;
+			$rate = $rates[$index];
+			if($header === 0xF2) $rate /= 2;
+			if($header === 0xE2) $rate /= 4;
+			for($frame = 0; $frame < 3 && $pos + 4 <= $length; $frame++)
+			{
+				if($head[$pos] !== "\xFF" || (ord($head[$pos + 1]) & 0xFE) !== $header) break;
+				$flags = ord($head[$pos + 2]);
+				if((($flags >> 2) & 3) !== $index) break;
+				$kbps = $header === 0xFA ? $mpeg1[$flags >> 4] : $mpeg2[$flags >> 4];
+				if(!$kbps) break;
+				if($frame === 2) return true;
+				$pos += (int)(($header === 0xFA ? 144000 : 72000) * $kbps / $rate) + (($flags >> 1) & 1);
+			}
 		}
 		return false;
 	}
