@@ -81,17 +81,19 @@
 	<div class="x_control-group" cond="$module_info->page_type == 'OUTSIDE'">
 		<label class="x_control-label" for="path">{$lang->opage_path}</label>
 		<div class="x_controls">
-			<input type="text" name="path" id="path" value="{$module_info->path}" />
+			<input type="text" name="path" id="path" value="{$module_info->path}" disabled="disabled"|cond="$logged_info->is_admin != 'Y'" />
 			<a href="#aboutOpagePath" class="x_icon-question-sign" data-toggle>{$lang->help}</a>
 			<p class="x_help-block" id="aboutOpagePath" hidden>{$lang->about_opage_path}<b>{realpath("./")}</b></p>
+			<p class="x_help-block" cond="$logged_info->is_admin != 'Y'">{$lang->about_opage_path_admin}</p>
 		</div>
 	</div>
 	<div class="x_control-group" cond="$module_info->page_type == 'OUTSIDE'">
 		<label class="x_control-label" for="mpath">{$lang->opage_mobile_path}</label>
 		<div class="x_controls">
-			<input type="text" name="mpath" id="mpath" value="{$module_info->mpath}"  />
+			<input type="text" name="mpath" id="mpath" value="{$module_info->mpath}" disabled="disabled"|cond="$logged_info->is_admin != 'Y'" />
 			<a href="#aboutOpageMobilePath" class="x_icon-question-sign" data-toggle>{$lang->help}</a>
 			<p class="x_help-block" id="aboutOpageMobilePath" hidden>{$lang->about_opage_mobile_path}<b>{realpath("./")}</b></p>
+			<p class="x_help-block" cond="$logged_info->is_admin != 'Y'">{$lang->about_opage_path_admin}</p>
 		</div>
 	</div>
 	<div class="x_control-group" cond="$module_info->page_type == 'ARTICLE'">

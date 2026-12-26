@@ -34,7 +34,8 @@ class pageView extends page
 				{
 					$this->cache_file = sprintf("%sfiles/cache/opage/%d.%s.cache.php", _XE_PATH_, $this->module_info->module_srl, Context::getSslStatus());
 					$this->interval = (int)($this->module_info->page_caching_interval);
-					$this->path = $this->module_info->path;
+					// The settings of other modules can have the same names, but anyone who manages them can save those
+					if($this->module_info->module == 'page') $this->path = $this->module_info->path;
 					break;
 				}
 		}
