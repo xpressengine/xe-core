@@ -108,6 +108,10 @@
 		<value xml:lang="zh-CN"><![CDATA[选择此项后，网站管理员将无法更改设置。]]></value>
 		<value xml:lang="zh-TW"><![CDATA[選擇此項後，網站管理員將無法變更設定。]]></value>
 	</item>
+	<item name="msg_addon_cache_failed">
+		<value xml:lang="ko"><![CDATA[애드온 설정을 저장했으나 %s 캐시에 반영하지 못했습니다. 캐시 쓰기 권한과 디스크 공간을 확인한 후 다시 저장해 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[Add-on settings were saved, but the %s cache could not be updated. Check cache write permissions and disk space, then save again.]]></value>
+	</item>
 	<item name="msg_not_exist_option">
 		<value xml:lang="ko"><![CDATA[이 애드온은 설정이 존재하지 않습니다.]]></value>
 		<value xml:lang="en"><![CDATA[Configuration for this addon does not exist.]]></value>

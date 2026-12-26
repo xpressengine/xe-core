@@ -528,6 +528,9 @@ class editorModel extends editor
 		$oDocumentModel = getModel('document');
 		$oSaved = $oDocumentModel->getDocument($saved_doc->document_srl);
 		if($oSaved->isExists()) return;
+		// Drop a number that is not the writer's own before moving its attachments or granting it to this session
+		if(!$this->isOwnUploadTarget($saved_doc->document_srl)) $saved_doc->document_srl = 0;
+		if(!$this->isOwnUploadTarget($upload_target_srl)) $upload_target_srl = 0;
 		// Move all the files if the auto-saved data contains document_srl and file
 		// Then set document_srl to editor_sequence
 		if($saved_doc->document_srl && $upload_target_srl && !Context::get('document_srl'))
@@ -537,13 +540,13 @@ class editorModel extends editor
 			$oFileController->moveFile($saved_doc->document_srl, $saved_doc->module_srl, $upload_target_srl);
 		}
 		else if($upload_target_srl) $saved_doc->document_srl = $upload_target_srl;
+		// Grant the number first because doSaveDoc() keeps only a number known to this session
+		if($saved_doc->document_srl) setUserSequence($saved_doc->document_srl);
 		// Change auto-saved data
 		$saved_doc->certify_key = $auto_save_args->certify_key;
 		$oEditorController = getController('editor');
 		$oEditorController->deleteSavedDoc(false);
 		$oEditorController->doSaveDoc($saved_doc);
-
-		setUserSequence($saved_doc->document_srl);
 
 		return $saved_doc;
 	}

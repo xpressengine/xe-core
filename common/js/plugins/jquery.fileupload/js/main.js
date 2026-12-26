@@ -42,6 +42,77 @@
 		'progressStatus',
 	];
 
+	// A cached four-argument transport reports network failures only through jQuery.
+	function requestFiles(scope, action, params, success, rejected, failed) {
+		function reportFailure() {
+			// A forwarding wrapper may also pass the fifth argument.
+			if(!failed) return;
+			var callback = failed;
+			failed = null;
+			callback();
+		}
+		function watchFailure(event, xhr) { xhr.fail(reportFailure); }
+		var legacy = failed && scope.exec_json.length < 5;
+		if(legacy) $(document).one('ajaxSend', watchFailure);
+		try {
+			scope.exec_json(action, params, success, rejected, reportFailure);
+		} finally {
+			if(legacy) $(document).off('ajaxSend', watchFailure);
+		}
+	}
+
+	// Check only explicit file identifiers. Never rewrite CKEditor source text.
+	function sourceUsesSelection(sequence, files) {
+		if(!window.CKEDITOR || !CKEDITOR.instances || typeof _getCkeInstance !== 'function') return false;
+		try {
+			var editor = _getCkeInstance(sequence);
+			if(!editor || editor.mode !== 'source' || editor.status === 'destroyed' ||
+				CKEDITOR.instances[editor.name] !== editor || typeof editor.getData !== 'function') return false;
+			var source = editor.getData();
+			if(typeof source !== 'string') return false;
+			var selected = {};
+			$.each(files, function(i, srl) { selected[srl] = true; });
+			var token = /(?:^|\s)data-file-srl\s*=\s*(?:"([0-9]+)"|'([0-9]+)'|([0-9]+))(?=[\s\/>]|$)/gi;
+			var match;
+			while((match = token.exec(source))) {
+				if(selected[match[1] || match[2] || match[3]] === true) return true;
+			}
+		} catch(e) {
+			if(window.console && window.console.warn) window.console.warn(e);
+		}
+		return false;
+	}
+
+	// Attachment deletion also works without a visual editor document.
+	function removeDeletedImages(sequence, removed) {
+		if(typeof _getCkeInstance !== 'function') return;
+		try {
+			var editor = _getCkeInstance(sequence);
+			if(!editor || editor.status === 'destroyed') return;
+			if(!editor.document || editor.mode === 'source') {
+				if(typeof editor.once === 'function') {
+					editor.once('mode', function() { removeDeletedImages(sequence, removed); });
+				}
+				return;
+			}
+			if(typeof editor.document.find !== 'function') return;
+			var img = editor.document.find('img');
+			for(var i = img.count() - 1; i >= 0; i--) {
+				var elItem = img.getItem(i);
+				if(removed[elItem.getAttribute('data-file-srl')] !== true) continue;
+				var elParent = elItem.getParent();
+				if(elParent.getChildCount() === 1 && elParent.is && !elParent.is('body')) {
+					elParent.remove();
+				} else {
+					elItem.remove();
+				}
+			}
+		} catch(e) {
+			// An editor adapter must not interrupt the file list refresh.
+			if(window.console && window.console.warn) window.console.warn(e);
+		}
+	}
+
 	var XeUploader = xe.createApp('XeUploader', {
 		settings: {},
 		init : function() {
@@ -241,7 +312,7 @@
 				var file_srl = $(file).data().fileSrl;
 				var fileinfo = data.files[file_srl];
 
-				if(!fileinfo) return;
+				if(!fileinfo || (data.deletingFiles && data.deletingFiles[file_srl])) return;
 
 				if(/\.(jpe?g|png|gif)$/i.test(fileinfo.download_url)) {
 					if(fileinfo.download_url.indexOf('http://')!=-1 || fileinfo.download_url.indexOf('https://')!=-1) {
@@ -257,7 +328,7 @@
 
 			});
 
-			_getCkeInstance(data.editorSequence).insertHtml(temp_code, "unfiltered_html");
+			if(temp_code) _getCkeInstance(data.editorSequence).insertHtml(temp_code, "unfiltered_html");
 		},
 		/**
 		 * 지정된 하나의 파일 또는 다중 선택된 파일 삭제
@@ -266,8 +337,7 @@
 			var self = this;
 			var file_srls = [];
 			var data = $container.data();
-			var img = _getCkeInstance(data.editorSequence).document.find('img');
-
+			if(data.retryFileList) return data.retryFileList();
 			if(!file_srl)
 			{
 				$.each(data.selected_files, function(idx, file) {
@@ -283,42 +353,61 @@
 				file_srls.push(file_srl);
 			}
 
-			file_srls = file_srls.join(',');
+			if(!file_srls.length || data.deletingFiles) return;
+			if(sourceUsesSelection(data.editorSequence, file_srls)) {
+				alert(data.deleteInVisualMode || 'A selected file is used in the content. No files were deleted. Switch to visual mode and try again.');
+				return;
+			}
+			data.deletingFiles = {};
+			$.each(file_srls, function(i, srl) { data.deletingFiles[srl] = true; });
+			function finish() { delete data.deletingFiles; }
 
-			exec_json('file.procFileDelete', {'file_srls': file_srls, 'editor_sequence': data.editorSequence}, function() {
-				file_srls = file_srls.split(',');
-				$.each(file_srls, function(idx, srl){
-					data.settings.fileList.find('ul').find('li[data-file-srl=' + srl + ']').remove();
-
-
-					for(var i = 0; i <= img.count() - 1; i++) {
-						var elItem = img.getItem(i);
-						if(elItem.getAttribute('data-file-srl') == srl) {
-							var elParent = elItem.getParent();
-							console.debug('_deleteFile', elParent, elParent.getHtml(), elParent.getChildCount(), elParent.getChildren())
-
-							if(elParent.getChildCount() === 1) {
-								elParent.remove();
-							} else {
-								elItem.remove();
-							}
-						}
+			// An interrupted response may still mean the delete was committed.
+			function refresh() {
+				delete data.retryFileList;
+				data.fileListVersion = (data.fileListVersion || 0) + 1;
+				self.loadFilelist($container, function(remaining) {
+					var removed = {};
+					try {
+						$.each(file_srls, function(idx, srl){
+							if(remaining[srl]) return;
+							removed[srl] = true;
+							delete data.files[srl];
+							data.settings.fileList.find('li[data-file-srl=' + srl + ']').remove();
+						});
+						data.selected_files = data.settings.fileList.find('input:checked');
+					} finally {
+						finish();
 					}
-				});
-				self.loadFilelist($container);
-			});
+					if(!$.isEmptyObject(removed)) removeDeletedImages(data.editorSequence, removed);
+				}, function() { data.retryFileList = refresh; });
+			}
+
+			var params = {file_srls: file_srls.join(','), editor_sequence: data.editorSequence};
+			requestFiles(window, 'file.procFileDelete', params, refresh, finish, refresh);
 		 },
 		/**
 		 * 파일 목록 갱신
 		 */
-		loadFilelist: function($container) {
+		loadFilelist: function($container, onList, onError) {
 			var self = this;
 			var data = $container.data();
 			var obj = {};
 			obj.mid = window.current_mid;
 			obj.editor_sequence = data.editorSequence;
 
-			$.exec_json('file.getFileList', obj, function(res){
+			var version = data.fileListVersion;
+			requestFiles($, 'file.getFileList', obj, function(res){
+				if(version !== data.fileListVersion) return;
+				if(!res || (!$.isArray(res.files) && res.files !== '')) {
+					if(onError) onError();
+					return;
+				}
+				if(onList) {
+					var remaining = {};
+					$.each(res.files || [], function(i, file) { remaining[file.file_srl] = true; });
+					onList(remaining);
+				}
 				data.uploadTargetSrl = res.upload_target_srl;
 				editorRelKeys[data.editorSequence].primary.value = res.upload_target_srl;
 				data.uploadTargetSrl = res.uploadTargetSrl;
@@ -367,7 +456,7 @@
 				// 컨트롤, 리스트 표시
 				data.settings.controll.show()
 				data.settings.fileList.show();
-			});
+			}, onError, onError);
 		},
 		setCover: function($container, selected_el) {
 			var data = $container.data();

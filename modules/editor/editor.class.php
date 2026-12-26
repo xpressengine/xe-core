@@ -8,6 +8,37 @@
 class editor extends ModuleObject
 {
 	/**
+	 * @brief Check that the number kept in a draft may be used as an upload target of the current writer
+	 * A comment number is never accepted. A number issued to or restored by this session is accepted. Any other number
+	 * must have unregistered attachments only, all from the same member or, for a guest, from guests at the same address.
+	 */
+	protected function isOwnUploadTarget($upload_target_srl)
+	{
+		if(!$upload_target_srl) return false;
+
+		$oCommentModel = getModel('comment');
+		$oComment = $oCommentModel->getComment($upload_target_srl);
+		if($oComment->isExists()) return false;
+		if(checkUserSequence($upload_target_srl)) return true;
+
+		$oFileModel = getModel('file');
+		$file_list = $oFileModel->getFiles($upload_target_srl);
+		if(!$file_list) return false;
+
+		$oMemberModel = getModel('member');
+		$member_srl = (int)$oMemberModel->getLoggedMemberSrl();
+		foreach($file_list as $file_info)
+		{
+			if($file_info->isvalid == 'Y') return false;
+			// A target is issued before its first attachment. An older attachment means the number was only guessed.
+			if($file_info->file_srl < $upload_target_srl) return false;
+			if((int)$file_info->member_srl !== $member_srl) return false;
+			if(!$member_srl && $file_info->ipaddress !== $_SERVER['REMOTE_ADDR']) return false;
+		}
+		return true;
+	}
+
+	/**
 	 * @brief Implement if additional tasks are necessary when installing
 	 */
 	function moduleInstall()
