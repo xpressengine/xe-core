@@ -317,7 +317,8 @@ class ModuleHandler extends Handler
 		}
 
 		// redirect, if site_srl of module_info is different from one of site's module_info
-		if($module_info && $module_info->site_srl != $site_module_info->site_srl && !isCrawler())
+		// Grants depend on the current site, so only a crawler that is not logged in may stay
+		if($module_info && $module_info->site_srl != $site_module_info->site_srl && (!isCrawler() || Context::get('is_logged')))
 		{
 			// If the module is of virtual site
 			if($module_info->site_srl)
@@ -331,7 +332,8 @@ class ModuleHandler extends Handler
 				$db_info = Context::getDBInfo();
 				if(!$db_info->default_url)
 				{
-					return Context::getLang('msg_default_url_is_not_defined');
+					$this->error = 'msg_default_url_is_not_defined';
+					return TRUE;
 				}
 				else
 				{
