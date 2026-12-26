@@ -438,7 +438,7 @@ class moduleAdminController extends module
 					unset($obj->{"del_".$vars->name});
 					if($del_var == 'Y')
 					{
-						FileHandler::removeFile($skin_vars[$vars->name]->value);
+						$this->removeSkinImage($module_info->module_srl, $skin_vars[$vars->name]->value);
 						continue;
 					}
 					// Use the previous data if not uploaded
@@ -472,7 +472,7 @@ class moduleAdminController extends module
 						continue;
 					}
 					// Upload the file
-					FileHandler::removeFile($skin_vars[$vars->name]->value);
+					$this->removeSkinImage($module_info->module_srl, $skin_vars[$vars->name]->value);
 					// Change a variable
 					unset($obj->{$vars->name});
 					$obj->{$vars->name} = $filename;
@@ -506,6 +506,17 @@ class moduleAdminController extends module
 
 		$this->setMessage('success_saved');
 		$this->setRedirectUrl(Context::get('error_return_url'));
+	}
+
+	/**
+	 * @brief Remove an image of the skin settings, only from the folder the images are uploaded to
+	 */
+	private function removeSkinImage($module_srl, $filename)
+	{
+		if(dirname($filename) === './files/attach/images/' . $module_srl)
+		{
+			FileHandler::removeFile($filename);
+		}
 	}
 
 	/**
