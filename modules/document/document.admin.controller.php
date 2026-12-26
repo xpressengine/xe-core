@@ -764,7 +764,8 @@ class documentAdminController extends document
 		$args->description = $message_content;
 		$args->document_srl = $document_srl;
 
-		$oDocumentController->moveDocumentToTrash($args);
+		$output = $oDocumentController->moveDocumentToTrash($args);
+		if(!$output || !$output->toBool()) return new BaseObject(-1, 'msg_error_occured');
 
 		$returnUrl = Context::get('success_return_url');
 		if(!$returnUrl)	
@@ -947,6 +948,13 @@ class documentAdminController extends document
 
 		$oDocument = new documentItem();
 		$oDocument->setAttribute($originObject);
+
+		// A failed move without transactions can leave a copy in the trash. Remove only the copy
+		// The model can still have a moved document in the cache, so ask the master database
+		$args = new stdClass();
+		$args->document_srl = $oDocument->get('document_srl');
+		$output = DB::getInstance()->executeQuery('document.getDocument', $args, array('document_srl'), 'master');
+		if(!$output->toBool() || $output->data) return $output;
 
 		$oDocumentController = getController('document');
 		$output = $oDocumentController->deleteDocument($oDocument->get('document_srl'), true, true, $oDocument);

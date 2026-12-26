@@ -365,6 +365,8 @@ class pollController extends poll
 	{
 		$comment_srl = $obj->comment_srl;
 		if(!$comment_srl) return new BaseObject();
+		// Keep the poll, because the comment can be restored. It is deleted when the trash is emptied
+		if($obj->isMoveToTrash) return new BaseObject();
 		// Get the poll
 		$args = new stdClass();
 		$args->upload_target_srl = $comment_srl;

@@ -824,6 +824,21 @@ class documentController extends document
 			return $output;
 		}
 
+		// Set the attachment to be invalid state
+		// It goes before the deletion, so that the document stays and can be trashed again if it fails, even without transactions
+		if($oDocument->hasUploadedFiles())
+		{
+			$args = new stdClass();
+			$args->upload_target_srl = $oDocument->document_srl;
+			$args->isvalid = 'N';
+			$output = executeQuery('file.updateFileValid', $args);
+			if(!$output->toBool())
+			{
+				$oDB->rollback();
+				return $output;
+			}
+		}
+
 		$output = executeQuery('document.deleteDocument', $trash_args);
 		if(!$output->toBool())
 		{
@@ -842,14 +857,6 @@ class documentController extends document
 
 		// remove thumbnails
 		FileHandler::removeDir(sprintf('files/thumbnails/%s',getNumberingPath($obj->document_srl, 3)));
-		// Set the attachment to be invalid state
-		if($oDocument->hasUploadedFiles())
-		{
-			$args = new stdClass();
-			$args->upload_target_srl = $oDocument->document_srl;
-			$args->isvalid = 'N';
-			executeQuery('file.updateFileValid', $args);
-		}
 		// Call a trigger (after)
 		if($output->toBool())
 		{
@@ -2402,7 +2409,11 @@ class documentController extends document
 			for($i=0;$i<$document_srl_count;$i++) {
 				$args->document_srl = $document_srl_list[$i];
 				$output = $this->moveDocumentToTrash($args);
-				if(!$output || !$output->toBool()) return new BaseObject(-1, 'fail_to_trash');
+				if(!$output || !$output->toBool())
+				{
+					$oDB->rollback();
+					return new BaseObject(-1, 'fail_to_trash');
+				}
 			}
 			$oDB->commit();
 			$msg_code = 'success_trashed';

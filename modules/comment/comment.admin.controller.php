@@ -230,7 +230,7 @@ class commentAdminController extends comment
 	 */
 	function procCommentAdminDeleteChecked()
 	{
-		$isTrash = Context::get('is_trash');
+		$isTrash = Context::get('is_trash') == 'true';
 
 		// Error display if none is selected
 		$cart = Context::get('cart');
@@ -281,7 +281,7 @@ class commentAdminController extends comment
 		}
 		// for message send - end
 		// comment into trash
-		if($isTrash == 'true')
+		if($isTrash)
 		{
 			$output = $this->_moveCommentToTrash($comment_srl_list, $oCommentController, $oDB, $message_content);
 			if(!$output->toBool())
@@ -313,7 +313,7 @@ class commentAdminController extends comment
 		$oDB->commit();
 
 		$msgCode = '';
-		if($isTrash == 'true')
+		if($isTrash)
 		{
 			$msgCode = 'success_trashed';
 		}
@@ -384,12 +384,9 @@ class commentAdminController extends comment
 			{
 				$oTrashVO = new TrashVO();
 				$oTrashVO->setTrashSrl(getNextSequence());
-				// Only the display title is limited to 250 characters. Keep the full comment for restoration.
+				// The column has 250 characters, and a database in strict mode refuses a longer one. The whole content is in the serialized object
 				$title = trim(strip_tags($oComment->variables['content']));
-				if(strlen($title) > 250 && preg_match('/^.{250}/us', $title, $prefix))
-				{
-					$title = $prefix[0];
-				}
+				if(preg_match('/^.{250}(?=.)/us', $title, $matches)) $title = $matches[0];
 				$oTrashVO->setTitle($title);
 				$oTrashVO->setOriginModule('comment');
 				$oTrashVO->setSerializedObject(serialize($oComment->variables));
@@ -414,9 +411,6 @@ class commentAdminController extends comment
 	  */
 	function procCommentAdminMoveToTrash()
 	{
-		$oDB = DB::getInstance();
-		$oDB->begin();
-
 		$comment_srl = (int) Context::get('comment_srl');
 		$oCommentModel = getModel('comment');
 		$oCommentController = getController('comment');
@@ -424,22 +418,8 @@ class commentAdminController extends comment
 
 		if(!$oComment->isManager()) return $this->stop('msg_not_permitted');
 
-		$message_content = "";
-		$output = $this->_moveCommentToTrash(array($comment_srl), $oCommentController, $oDB, $message_content);
-		if(!$output->toBool())
-		{
-			return new BaseObject(-1, 'msg_error_occured');
-		}
-
-		$isTrash = true;
-		$output = $oCommentController->deleteComment($comment_srl, TRUE, $isTrash);
-		if(!$output->toBool())
-		{
-			$oDB->rollback();
-			return $output;
-		}
-
-		$oDB->commit();
+		$output = $oCommentController->moveCommentToTrash($comment_srl);
+		if(!$output->toBool()) return new BaseObject(-1, 'msg_error_occured');
 
 		$returnUrl = Context::get('cur_url');
 		$this->add('redirect_url', $returnUrl);
@@ -570,12 +550,20 @@ class commentAdminController extends comment
 		$oComment = new commentItem();
 		$oComment->setAttribute($originObject);
 
-		//already comment deleted, therefore only comment log delete
-		$oCommentController = getController('comment');
 		$args = new stdClass();
 		$args->comment_srl = $oComment->get('comment_srl');
+
+		// A failed move without transactions can leave a copy in the trash. Remove only the copy
+		$output = DB::getInstance()->executeQuery('comment.getComment', $args, array('comment_srl'), 'master');
+		if(!$output->toBool() || $output->data) return $output;
+
+		//already comment deleted, therefore only comment log delete
+		$oCommentController = getController('comment');
 		$output = $oCommentController->deleteCommentLog($args);
-		return $output;
+		if(!$output->toBool()) return $output;
+
+		// The poll was kept when the comment was moved to the trash
+		return getController('poll')->triggerDeleteCommentPoll($args);
 	}
 
 }

@@ -794,6 +794,19 @@ class commentController extends comment
 	 */
 	function deleteComment($comment_srl, $is_admin = FALSE, $isMoveToTrash = FALSE)
 	{
+		return $this->_deleteComment($comment_srl, $is_admin, $isMoveToTrash, TRUE);
+	}
+
+	/**
+	 * Delete comment. The arguments of deleteComment() stay as they are for the classes which extend it
+	 * @param int $comment_srl
+	 * @param bool $is_admin
+	 * @param bool $isMoveToTrash
+	 * @param bool $delete_replies If FALSE, a comment with replies stays and the error has 'has_replies'
+	 * @return object
+	 */
+	protected function _deleteComment($comment_srl, $is_admin, $isMoveToTrash, $delete_replies)
+	{
 		// create the comment model object
 		$oCommentModel = getModel('comment');
 
@@ -821,6 +834,12 @@ class commentController extends comment
 
 		// check if child comment exists on the comment
 		$childs = $oCommentModel->getChildComments($comment_srl);
+		if(count($childs) > 0 && !$delete_replies)
+		{
+			$output = new BaseObject(-1, 'fail_to_delete_have_children');
+			$output->add('has_replies', TRUE);
+			return $output;
+		}
 		if(count($childs) > 0)
 		{
 			$deleteAllComment = TRUE;
@@ -843,6 +862,7 @@ class commentController extends comment
 			}
 			else
 			{
+				// It gets here only if the replies are to be deleted, which is what deleteComment() does
 				foreach($childs as $val)
 				{
 					$output = $this->deleteComment($val->comment_srl, $is_admin, $isMoveToTrash);
@@ -863,6 +883,21 @@ class commentController extends comment
 		{
 			$oDB->rollback();
 			return $lock;
+		}
+
+		// Set the attachment of the trashed comment to be invalid state
+		// It goes before the deletion, so that the comment stays and can be trashed again if it fails, even without transactions
+		if($isMoveToTrash)
+		{
+			$file_args = new stdClass();
+			$file_args->upload_target_srl = $comment_srl;
+			$file_args->isvalid = 'N';
+			$output = executeQuery('file.updateFileValid', $file_args);
+			if(!$output->toBool())
+			{
+				$oDB->rollback();
+				return $output;
+			}
 		}
 
 		// Delete
@@ -903,19 +938,69 @@ class commentController extends comment
 		{
 			$this->_deleteDeclaredComments($args);
 			$this->_deleteVotedComments($args);
-		} 
-		else 
-		{
-			$args = new stdClass();
-			$args->upload_target_srl = $comment_srl;
-			$args->isvalid = 'N';
-			$output = executeQuery('file.updateFileValid', $args);
 		}
 
 		// commit
 		$oDB->commit();
 
 		$output->add('document_srl', $document_srl);
+
+		return $output;
+	}
+
+	/**
+	 * Move the comment to the trash. Either all of it is done or the comment stays
+	 * @param int $comment_srl
+	 * @param bool $delete_replies The replies are not kept in the trash. If FALSE, a comment with replies stays and the error has 'has_replies'
+	 * @return object
+	 */
+	function moveCommentToTrash($comment_srl, $delete_replies = TRUE)
+	{
+		$comment = getModel('comment')->getComment($comment_srl);
+		if(!$comment->isExists())
+		{
+			return new BaseObject(-1, 'msg_invalid_request');
+		}
+
+		// Nobody can write a reply while the document is locked
+		$oDB = DB::getInstance();
+		$oDB->begin();
+		$output = $this->lockCommentDocument($comment->get('document_srl'), TRUE);
+		if($output->toBool() && !$delete_replies)
+		{
+			$args = new stdClass();
+			$args->comment_srl = $comment_srl;
+			$output = $oDB->executeQuery('comment.getChildComments', $args, NULL, 'master_for_update');
+			if($output->toBool() && $output->data)
+			{
+				$output = new BaseObject(-1, 'fail_to_delete_have_children');
+				$output->add('has_replies', TRUE);
+			}
+		}
+		if(!$output->toBool())
+		{
+			$oDB->rollback();
+			return $output;
+		}
+
+		// it rolls back by itself
+		$oCommentController = getController('comment');
+		$output = getAdminController('comment')->_moveCommentToTrash(array($comment_srl), $oCommentController, $oDB);
+		if(!$output->toBool())
+		{
+			return $output;
+		}
+
+		// Without transactions the document is not locked, so it looks for the replies again
+		if($delete_replies) $output = $this->deleteComment($comment_srl, TRUE, TRUE);
+		else $output = $this->_deleteComment($comment_srl, TRUE, TRUE, FALSE);
+		if(!$output->toBool())
+		{
+			$oDB->rollback();
+			return $output;
+		}
+
+		$oDB->commit();
 
 		return $output;
 	}
