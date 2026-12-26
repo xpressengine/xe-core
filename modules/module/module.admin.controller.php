@@ -687,16 +687,39 @@ class moduleAdminController extends module
 		$args->lang_name = str_replace(' ','_',Context::get('lang_name'));
 		if(!empty($args->lang_name)) $args->name = $args->lang_name;
 
-		// if args->name is empty, random generate for user define language
-		if(empty($args->name)) $args->name = 'userLang'.date('YmdHis').''.sprintf('%03d', mt_rand(0, 100));
-
-		if(!$args->name) return new BaseObject(-1,'msg_invalid_request');
 		// Check whether a language code exists
-		$output = executeQueryArray('module.getLang', $args);
-		if(!$output->toBool()) return $output;
+		$is_existing = FALSE;
+		$is_copied = FALSE;
+		if(!empty($args->name))
+		{
+			$output = DB::getInstance()->executeQuery('module.getLang', $args, NULL, 'master');
+			if(!$output->toBool()) return $output;
+			$is_existing = !empty($output->data);
+
+			// The whole site uses the phrases, and it is not known where. The manager of a module gets a new one instead of changing it
+			if($is_existing && !getModel('module')->isSiteAdmin(Context::get('logged_info'), $args->site_srl))
+			{
+				$is_existing = FALSE;
+				$is_copied = TRUE;
+				$args->name = '';
+			}
+		}
+
+		// if args->name is empty, generate a name for user define language. The sequence keeps it from being one in use
+		if(empty($args->name)) $args->name = 'userLang'.date('YmdHis').getNextSequence();
+
+		$oDB = DB::getInstance();
+		$oDB->begin();
 		// If exists, clear the old values for updating
-		if($output->data) $output = executeQuery('module.deleteLang', $args);
-		if(!$output->toBool()) return $output;
+		if($is_existing)
+		{
+			$output = executeQuery('module.deleteLang', $args);
+			if(!$output->toBool())
+			{
+				$oDB->rollback();
+				return $output;
+			}
+		}
 		// Enter
 		$lang_supported = Context::get('lang_supported');
 		foreach($lang_supported as $key => $val)
@@ -713,13 +736,18 @@ class moduleAdminController extends module
 			if($args->value)
 			{
 				$output = executeQuery('module.insertLang', $args);
-				if(!$output->toBool()) return $output;
+				if(!$output->toBool())
+				{
+					$oDB->rollback();
+					return $output;
+				}
 			}
 		}
+		$oDB->commit();
 		$this->makeCacheDefinedLangCode($args->site_srl);
 
 		$this->add('name', $args->name);
-		$this->setMessage("success_saved", 'info');
+		$this->setMessage($is_copied ? 'msg_multilingual_copied' : 'success_saved', 'info');
 
 		$returnUrl = Context::get('success_return_url') ? Context::get('success_return_url') : getNotEncodedUrl('', 'module', $module, 'target', $target, 'act', 'dispModuleAdminLangcode');
 		$this->setRedirectUrl($returnUrl);

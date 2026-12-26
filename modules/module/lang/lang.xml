@@ -1110,6 +1110,11 @@ Le module [Administration des Modules] montera tous les modules installés et vo
 			<value xml:lang="jp"><![CDATA[設定>一般]]></value>
 		</item>
 	</item>
+	<item name="msg_multilingual_copied">
+		<value xml:lang="ko"><![CDATA[다른 곳에서도 쓰는 문구일 수 있어 새 문구로 저장했습니다. 지금 화면의 설정을 저장하면 이 칸에만 적용됩니다.]]></value>
+		<value xml:lang="en"><![CDATA[This text may be used elsewhere, so it was saved as a new one. It will be used only in this field after you save the settings on this screen.]]></value>
+		<value xml:lang="jp"><![CDATA[他の場所でも使われている可能性があるため、新しいテキストとして保存しました。この画面の設定を保存すると、この欄にだけ適用されます。]]></value>
+	</item>
 	<item name="about_multilingual_search_result">
 		<value xml:lang="ko"><![CDATA[<strong>%d</strong>개의 <span class="flag %s">%s</span> 다국어 세트가 있습니다.]]></value>
 		<value xml:lang="en"><![CDATA[There are <strong>%d</strong> <span class="flag %s">%s</span> multilingual sets.]]></value>
