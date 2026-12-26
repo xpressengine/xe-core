@@ -304,21 +304,7 @@ class documentItem extends BaseObject
 		$module = $modules[$key];
 		if($load_grant && $module->grant === null)
 		{
-			// getGrant() looks at the current site and the groups of the member on it. Show it the site of the module instead
-			$member_info = $logged_info;
-			$site_module_info = Context::get('site_module_info');
-			$is_other_site = $module->info->site_srl != $site_module_info->site_srl;
-			if($is_other_site)
-			{
-				if($logged_info->member_srl)
-				{
-					$member_info = clone $logged_info;
-					$member_info->group_list = getModel('member')->getMemberGroups($logged_info->member_srl, $module->info->site_srl);
-				}
-				Context::set('site_module_info', $module->info);
-			}
-			$module->grant = $oModuleModel->getGrant($module->info, $member_info);
-			if($is_other_site) Context::set('site_module_info', $site_module_info);
+			$module->grant = $oModuleModel->getGrantOnOwnSite($module->info, $logged_info);
 		}
 		return $module;
 	}

@@ -289,8 +289,8 @@ class fileController extends file
 			if($file_module_config->allow_outlink != 'Y') return $this->stop('msg_not_allowed_outlink');
 		}
 
-		// The user must be able to read the document or the comment
-		if(!$oFileModel->isReadableTarget($file_obj->upload_target_srl)) return $this->stop('msg_not_permitted_download');
+		// The user must be able to read the document, the comment or the page
+		if(!$oFileModel->isReadableTarget($file_obj->upload_target_srl, $file_obj->member_srl)) return $this->stop('msg_not_permitted_download');
 
 		// Check if a permission for file download is granted
 		$downloadGrantCount = 0;

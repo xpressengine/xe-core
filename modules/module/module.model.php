@@ -2093,6 +2093,25 @@ class moduleModel extends module
 	}
 
 	/**
+	 * @brief Return the privileges on the site of the module. getGrant() looks at the current site and the groups of the member on it
+	 */
+	function getGrantOnOwnSite($module_info, $member_info)
+	{
+		$site_module_info = Context::get('site_module_info');
+		if($module_info->site_srl == $site_module_info->site_srl) return $this->getGrant($module_info, $member_info);
+
+		if($member_info->member_srl)
+		{
+			$member_info = clone $member_info;
+			$member_info->group_list = getModel('member')->getMemberGroups($member_info->member_srl, $module_info->site_srl);
+		}
+		Context::set('site_module_info', $module_info);
+		$grant = $this->getGrant($module_info, $member_info);
+		Context::set('site_module_info', $site_module_info);
+		return $grant;
+	}
+
+	/**
 	 * @brief Return permission by using module info, xml info and member info
 	 */
 	function getGrant($module_info, $member_info, $xml_info = '')
