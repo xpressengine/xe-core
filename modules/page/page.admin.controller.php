@@ -241,6 +241,13 @@ class pageAdminController extends page
 	 */
 	function procPageAdminInsertConfig()
 	{
+		// This is shared by every page, but the manager of a single page can call it
+		$logged_info = Context::get('logged_info');
+		if($logged_info->is_admin != 'Y')
+		{
+			return new BaseObject(-1, 'msg_not_permitted');
+		}
+
 		// Get the basic information
 		$args = Context::getRequestVars();
 		// Insert by creating the module Controller object
