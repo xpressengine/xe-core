@@ -159,27 +159,7 @@ class boardView extends board
 		 * display the search options on the screen
 		 * add extra vaiables to the search options
 		 **/
-		// use search options on the template (the search options key has been declared, based on the language selected)
-		foreach($this->search_option as $opt) $search_option[$opt] = Context::getLang($opt);
-		$extra_keys = Context::get('extra_keys');
-		if($extra_keys)
-		{
-			foreach($extra_keys as $key => $val)
-			{
-				if($val->search == 'Y') $search_option['extra_vars'.$val->idx] = $val->name;
-			}
-		}
-		// remove a search option that is not public in member config
-		$memberConfig = getModel('module')->getModuleConfig('member');
-		foreach($memberConfig->signupForm as $signupFormElement)
-		{
-			if(in_array($signupFormElement->title, $search_option))
-			{
-				if($signupFormElement->isPublic == 'N')
-					unset($search_option[$signupFormElement->name]);
-			}
-		}
-		Context::set('search_option', $search_option);
+		Context::set('search_option', $this->_getSearchOption());
 
 		$oDocumentModel = getModel('document');
 		$statusNameList = $this->_getStatusNameList($oDocumentModel);
@@ -213,6 +193,35 @@ class boardView extends board
 
 		// setup the tmeplate file
 		$this->setTemplateFile('list');
+	}
+
+	/**
+	 * @brief get the search options that the board offers
+	 **/
+	function _getSearchOption()
+	{
+		// use search options on the template (the search options key has been declared, based on the language selected)
+		foreach($this->search_option as $opt) $search_option[$opt] = Context::getLang($opt);
+		$extra_keys = Context::get('extra_keys');
+		if($extra_keys)
+		{
+			foreach($extra_keys as $key => $val)
+			{
+				if($val->search == 'Y') $search_option['extra_vars'.$val->idx] = $val->name;
+			}
+		}
+		// remove a search option that is not public in member config
+		$memberConfig = getModel('module')->getModuleConfig('member');
+		foreach($memberConfig->signupForm as $signupFormElement)
+		{
+			if(in_array($signupFormElement->title, $search_option))
+			{
+				if($signupFormElement->isPublic == 'N')
+					unset($search_option[$signupFormElement->name]);
+			}
+		}
+
+		return $search_option;
 	}
 
 	/**
@@ -259,7 +268,7 @@ class boardView extends board
 			if($oDocument->isExists())
 			{
 				// if the module srl is not consistent
-				if($oDocument->get('module_srl')!=$this->module_info->module_srl )
+				if(!$this->module_info->module_srl || $oDocument->get('module_srl')!=$this->module_info->module_srl )
 				{
 					return $this->stop('msg_invalid_request');
 				}
@@ -419,10 +428,9 @@ class boardView extends board
 		// check document view grant
 		$this->dispBoardContentView();
 
-		$oDocumentModel = getModel('document');
-		$document_srl = Context::get('document_srl');
-		$oDocument = $oDocumentModel->getDocument($document_srl);
-		$comment_list = $oDocument->getComments();
+		// The document is empty if the user cannot view the requested one
+		$oDocument = Context::get('oDocument');
+		$comment_list = $this->stop_proc ? array() : $oDocument->getComments();
 
 		// setup the comment list
 		if(is_array($comment_list))
@@ -443,8 +451,8 @@ class boardView extends board
 	 * @brief display notice list (can be used by API)
 	 **/
 	function dispBoardNoticeList(){
-		// check the grant
-		if(!$this->grant->list)
+		// check the grant. Without a board, the query returns the documents of all boards
+		if(!$this->grant->list || !$this->module_srl)
 		{
 			Context::set('notice_list', array());
 			return;
@@ -461,8 +469,8 @@ class boardView extends board
 	 * @brief display board content list
 	 **/
 	function dispBoardContentList(){
-		// check the grant
-		if(!$this->grant->list)
+		// check the grant. Without a board, the query returns the documents of all boards
+		if(!$this->grant->list || !$this->module_srl)
 		{
 			Context::set('document_list', array());
 			Context::set('total_count', 0);
@@ -492,7 +500,9 @@ class boardView extends board
 		{
 			$search_option = $this->search_option;
 		}
-		if(isset($search_option[$args->search_target])==FALSE)
+		// an API request can contain any search_option
+		$board_search_option = $this->_getSearchOption();
+		if(isset($search_option[$args->search_target])==FALSE || isset($board_search_option[$args->search_target])==FALSE)
 		{
 			$args->search_target = '';
 		}
@@ -607,8 +617,8 @@ class boardView extends board
 	 **/
 	function dispBoardTagList()
 	{
-		// check if there is not grant fot view list, then alert an warning message
-		if(!$this->grant->list)
+		// check if there is not grant fot view list, then alert an warning message. Without a board, the query returns the tags of all boards
+		if(!$this->grant->list || !$this->module_srl)
 		{
 			return $this->dispBoardMessage('msg_not_permitted');
 		}
@@ -617,7 +627,7 @@ class boardView extends board
 		$oTagModel = getModel('tag');
 
 		$obj = new stdClass;
-		$obj->mid = $this->module_info->mid;
+		$obj->module_srl = $this->module_srl;
 		$obj->list_count = 10000;
 		$output = $oTagModel->getTagList($obj);
 
