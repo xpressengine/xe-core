@@ -170,6 +170,7 @@ class adminAdminController extends admin
 		$siteDesignPath = _XE_PATH_ . 'files/site_design/';
 
 		$vars->module_skin = json_decode($vars->module_skin);
+		$oModuleModel = getModel('module');
 
 		if(!is_dir($siteDesignPath))
 		{
@@ -202,11 +203,21 @@ class adminAdminController extends admin
 
 		foreach($vars->module_skin as $moduleName => $skinName)
 		{
+			// Site Design also submits the page defaults for these two types without skins.
+			if($moduleName === 'WIDGET' || $moduleName === 'OUTSIDE')
+			{
+				continue;
+			}
 			if($moduleName == 'ARTICLE')
 			{
 				$moduleName = 'page';
 			}
 
+			if($skinName === NULL || $skinName === '') continue;
+			if(!$oModuleModel->isModuleSkin($moduleName, $skinName, $vars->target_type))
+			{
+				return new BaseObject(-1, 'msg_invalid_request');
+			}
 			if(!isset($designInfo->module->{$moduleName})) $designInfo->module->{$moduleName} = new stdClass();
 			$designInfo->module->{$moduleName}->{$skinTarget} = $skinName;
 		}
@@ -239,7 +250,7 @@ class adminAdminController extends admin
 			$buff[] = sprintf('$designInfo->module->%s = new stdClass;', $moduleName);
 			foreach($skinInfo as $target => $skinName)
 			{
-				$buff[] = sprintf('$designInfo->module->%s->%s = \'%s\';', $moduleName, $target, $skinName);
+				$buff[] = sprintf('$designInfo->module->%s->%s = %s;', $moduleName, $target, var_export($skinName, true));
 			}
 		}
 

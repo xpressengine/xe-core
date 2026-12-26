@@ -142,6 +142,7 @@ class editorAdminController extends editor
 	 */
 	function procEditorAdminGeneralConfig()
 	{
+		if(!$this->hasValidEditorSkins()) return new BaseObject(-1, 'msg_invalid_request');
 		$oModuleController = getController('module');
 		$configVars = Context::getRequestVars();
 		
@@ -154,6 +155,12 @@ class editorAdminController extends editor
 		else
 			$config->content_font = $configVars->content_font;
 
+		if(!isset($configVars->editor_skin, $configVars->comment_editor_skin))
+		{
+			$oModuleModel = getModel('module');
+			$previous = $oModuleModel->getModuleConfig('editor');
+			$this->keepEditorSkins($configVars, $previous);
+		}
 		$config->editor_skin = $configVars->editor_skin;
 		$config->editor_height = $configVars->editor_height;
 		$config->comment_editor_skin = $configVars->comment_editor_skin;

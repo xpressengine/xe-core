@@ -41,12 +41,14 @@ class layoutView extends layout
 	public function dispLayoutPreviewWithModule()
 	{
 		$content = '';
-		$layoutSrl = Context::get('layout_srl');
+		$layoutSrl = (int)Context::get('layout_srl');
+		$siteInfo = Context::get('site_module_info');
+		$site_srl = isset($siteInfo->site_srl) ? (int)$siteInfo->site_srl : 0;
 
 		$module = Context::get('module_name');
 		$mid = Context::get('target_mid');
 		$skin = Context::get('skin');
-		$skinType = Context::get('skin_type');
+		$skinType = Context::get('skin_type') === 'M' ? 'M' : 'P';
 
 		try
 		{
@@ -61,6 +63,16 @@ class layoutView extends layout
 			// if module is 'ARTiCLE' and from site design setting, make content directly
 			if($module == 'ARTICLE' && !$mid)
 			{
+				$oModuleModel = getModel('module');
+				if($skin === NULL || $skin === '' || $skin === '/USE_DEFAULT/')
+				{
+					$skin = $oModuleModel->getModuleDefaultSkin('page', $skinType, $site_srl, false);
+				}
+				$dir = $skinType === 'M' ? 'm.skins' : 'skins';
+				if(!$oModuleModel->isInstalledSkin(ModuleHandler::getModulePath('page'), $skin, $dir))
+				{
+					throw new Exception(Context::getLang('msg_invalid_request'));
+				}
 				$oDocumentModel = getModel('document');
 				$oDocument = $oDocumentModel->getDocument(0, true);
 
@@ -85,16 +97,8 @@ class layoutView extends layout
 
 				Context::set('oDocument', $oDocument);
 
-				if ($skinType == 'M')
-				{
-					$templatePath = _XE_PATH_ . 'modules/page/m.skins/' . $skin;
-					$templateFile = 'mobile';
-				}
-				else
-				{
-					$templatePath = _XE_PATH_ . 'modules/page/skins/' . $skin;
-					$templateFile = 'content';
-				}
+				$templatePath = _XE_PATH_ . 'modules/page/' . $dir . '/' . $skin;
+				$templateFile = $skinType === 'M' ? 'mobile' : 'content';
 
 				$oTemplate = TemplateHandler::getInstance();
 				$content = $oTemplate->compile($templatePath, $templateFile);
@@ -103,7 +107,7 @@ class layoutView extends layout
 			// else use real module
 			else
 			{
-				$content = $this->procRealModule($module, $mid, $skin, $skinType);
+				$content = $this->procRealModule($module, $mid, $skin, $skinType, $site_srl);
 			}
 			Context::set('content', $content);
 
@@ -112,7 +116,6 @@ class layoutView extends layout
 			{
 				if($layoutSrl == -1)
 				{
-					$site_srl = ($oModule) ? $oModule->module_info->site_srl : 0;
 					$designInfoFile = sprintf(_XE_PATH_ . 'files/site_design/design_%s.php', $site_srl);
 					include($designInfoFile);
 
@@ -241,15 +244,18 @@ class layoutView extends layout
 	 * @param string $mid module id
 	 * @param string $skin skin name
 	 * @param string $skinType PC(P) or mobile(M)
+	 * @param int $site_srl site being previewed
 	 * @return string content of real module
 	 */
-	private function procRealModule($module, $mid, $skin, $skinType)
+	private function procRealModule($module, $mid, $skin, $skinType, $site_srl)
 	{
+		$oModuleModel = getModel('module');
 		// if form site design and preview module, find target module
 		if($module && !$mid)
 		{
 			$args = new stdClass();
 			$args->module = $module;
+			$args->site_srl = $site_srl;
 			$output = executeQuery('layout.getOneModuleInstanceByModuleName', $args);
 			if(!$output->toBool())
 			{
@@ -268,9 +274,8 @@ class layoutView extends layout
 		// if form site design and preview layout, find start module
 		elseif(!$module && !$mid)
 		{
-			$oModuleModel = getModel('module');
 			$columnList = array('modules.mid', 'sites.index_module_srl');
-			$startModuleInfo = $oModuleModel->getSiteInfo(0, $columnList);
+			$startModuleInfo = $oModuleModel->getSiteInfo($site_srl, $columnList);
 			$mid = $startModuleInfo->mid;
 		}
 
@@ -281,7 +286,21 @@ class layoutView extends layout
 
 		$oModuleHandler->init();
 
-		// Adhoc...
+		$target = $oModuleHandler->module_info;
+		if(!isset($target->module) || (int)$target->site_srl !== $site_srl)
+		{
+			throw new Exception(Context::getLang('msg_unabled_preview'));
+		}
+		if($skin === NULL || $skin === '' || $skin === '/USE_DEFAULT/')
+		{
+			$skin = $oModuleModel->getModuleDefaultSkin($target->module, $skinType, $site_srl, false);
+		}
+		// Modules without a skin can still be previewed with their own layout.
+		if($skin !== NULL && !$oModuleModel->isModuleSkin($target->module, $skin, $skinType))
+		{
+			throw new Exception(Context::getLang('msg_invalid_request'));
+		}
+
 		$oModuleHandler->module_info->use_mobile = 'Y';
 		$oModuleHandler->module_info->is_skin_fix = 'Y';
 		$oModuleHandler->module_info->is_mskin_fix = 'Y';

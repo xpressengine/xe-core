@@ -1059,6 +1059,7 @@ class moduleModel extends module
 		if(!count($list)) return;
 
 		natcasesort($list);
+		$skin_list = array();
 
 		foreach($list as $skin_name)
 		{
@@ -1067,7 +1068,7 @@ class moduleModel extends module
 				continue;
 			}
 			unset($skin_info);
-			$skin_info = $this->loadSkinInfo($path, $skin_name, $dir);
+			$skin_info = $this->readSkinInfo($path, $skin_name, $dir);
 			if(!$skin_info)
 			{
 				$skin_info = new stdClass();
@@ -1115,18 +1116,19 @@ class moduleModel extends module
 			{
 				$type = 'M';
 			}
-			$defaultSkinName = $this->getModuleDefaultSkin($module, $type, $site_info->site_srl);
+			$defaultSkinName = $this->getModuleDefaultSkin($module, $type, $siteInfo->site_srl);
 
 			if(isset($defaultSkinName))
 			{
 				$defaultSkinInfo = $this->loadSkinInfo($path, $defaultSkinName, $dir);
 
 				$useDefault = new stdClass();
-				$useDefault->title = Context::getLang('use_site_default_skin') . ' (' . $defaultSkinInfo->title . ')';
+				$defaultTitle = isset($defaultSkinInfo->title) ? $defaultSkinInfo->title : $defaultSkinName;
+				$useDefault->title = Context::getLang('use_site_default_skin') . ' (' . $defaultTitle . ')';
 
 				$useDefaultList['/USE_DEFAULT/'] = $useDefault;
 
-				$skin_list = array_merge($useDefaultList, $skin_list);
+				$skin_list = $useDefaultList + $skin_list;
 			}
 		}
 
@@ -1134,9 +1136,62 @@ class moduleModel extends module
 	}
 
 	/**
+	 * Match an installed directory exactly, including case and punctuation.
+	 * A skin can provide templates without a skin.xml file.
+	 */
+	public function isInstalledSkin($path, $skin, $dir = 'skins')
+	{
+		if(!is_string($skin) && !is_int($skin)) return false;
+		$skin = (string)$skin;
+		if($skin === '' || $skin[0] === '.' || strpbrk($skin, "/\\\0") !== false) return false;
+
+		$root = rtrim($path, '/') . '/' . $dir . '/';
+		return in_array($skin, FileHandler::readDir($root), true) && is_dir($root . $skin);
+	}
+
+	/**
+	 * A design selector can also refer to a registered desktop theme.
+	 * Check theme identifiers against their declaration, without registering layouts.
+	 */
+	public function isModuleSkin($module, $skin, $type)
+	{
+		if(!is_string($module) || !preg_match('/^[a-zA-Z0-9_-]+$/D', $module)) return false;
+		if($type !== 'M' && is_string($skin) && strpos($skin, '|@|') !== false)
+		{
+			// Reading the complete theme list may register new layouts.
+			list($theme, $target) = explode('|@|', $skin, 2);
+			if($target !== $module || !in_array($theme, FileHandler::readDir('./themes'), true)) return false;
+			$parser = new XmlParser();
+			$file = './themes/' . $theme . '/conf/info.xml';
+			if(!is_file($file)) return false;
+			$xml = $parser->loadXmlFile($file);
+			if(!isset($xml->theme->skininfos->skininfo)) return false;
+
+			$items = $xml->theme->skininfos->skininfo;
+			if(!is_array($items)) $items = array($items);
+			foreach($items as $item)
+			{
+				$path = $item->directory->attrs->path;
+				if(strpos($path, './themes/') === 0 && basename($path) === $module && is_dir($path)) return true;
+			}
+			return false;
+		}
+		$dir = $type === 'M' ? 'm.skins' : 'skins';
+		return $this->isInstalledSkin(ModuleHandler::getModulePath($module), $skin, $dir);
+	}
+
+	/**
 	 * @brief Get skin information on a specific location
 	 */
 	function loadSkinInfo($path, $skin, $dir = 'skins')
+	{
+		// The theme loader supplies the directory itself and two empty names.
+		if(!($dir === '' && $skin === '') && !$this->isInstalledSkin($path, $skin, $dir)) return;
+		return $this->readSkinInfo($path, $skin, $dir);
+	}
+
+	/** Read a selected skin without rescanning the folder for each entry in getSkins(). */
+	private function readSkinInfo($path, $skin, $dir)
 	{
 		// Read xml file having skin information
 		if(substr($path,-1)!='/') $path .= '/';
