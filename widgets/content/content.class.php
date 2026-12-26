@@ -616,7 +616,7 @@ class content extends WidgetHandler
 
 				if(($item->content && stripos($value->content->attrs->type, "html") === FALSE) || (!$item->content && stripos($value->summary->attrs->type, "html") === FALSE))
 				{
-					$item->description = htmlspecialchars($item->description, ENT_COMPAT | ENT_HTML401, 'UTF-8', false);
+					$item->description = htmlspecialchars($item->description, ENT_COMPAT, 'UTF-8', false);
 
 				}
 
