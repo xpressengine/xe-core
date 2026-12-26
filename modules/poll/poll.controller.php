@@ -183,6 +183,8 @@ class pollController extends poll
 		if(!count($item_srls)) return new BaseObject(-1, 'msg_check_poll_item');
 		// Make sure is the poll has already been taken
 		$oPollModel = getModel('poll');
+		$skin = $oPollModel->getPollSkin(Context::get('skin'));
+		if($skin === false) return new BaseObject(-1, 'msg_invalid_request');
 		if($oPollModel->isPolled($poll_srl)) return new BaseObject(-1, 'msg_already_poll');
 
 		$oDB = &DB::getInstance();
@@ -224,8 +226,6 @@ class pollController extends poll
 
 		$oDB->commit();
 
-		$skin = Context::get('skin');
-		if(!$skin || !is_dir(_XE_PATH_ . 'modules/poll/skins/'.$skin)) $skin = 'default';
 		// Get tpl
 		$tpl = $oPollModel->getPollHtml($poll_srl, '', $skin);
 
@@ -244,10 +244,9 @@ class pollController extends poll
 	{
 		$poll_srl = Context::get('poll_srl');
 
-		$skin = Context::get('skin');
-		if(!$skin || !is_dir(_XE_PATH_ . 'modules/poll/skins/'.$skin)) $skin = 'default';
-
 		$oPollModel = getModel('poll');
+		$skin = $oPollModel->getPollSkin(Context::get('skin'));
+		if($skin === false) return new BaseObject(-1, 'msg_invalid_request');
 		$tpl = $oPollModel->getPollResultHtml($poll_srl, $skin);
 
 		$this->add('poll_srl', $poll_srl);

@@ -7,6 +7,33 @@
  */
 class editor extends ModuleObject
 {
+	/** Leave omitted choices local to their original module. */
+	protected function keepEditorSkins($settings, $previous)
+	{
+		foreach(array('editor_skin', 'comment_editor_skin') as $field)
+		{
+			if(!isset($settings->{$field}) && isset($previous->{$field}))
+			{
+				$settings->{$field} = $previous->{$field};
+			}
+		}
+	}
+
+	/** Validate both choices before starting a multi-module update. */
+	protected function hasValidEditorSkins()
+	{
+		$oModuleModel = getModel('module');
+		foreach(array('editor_skin', 'comment_editor_skin') as $field)
+		{
+			$skin = Context::get($field);
+			if($skin !== NULL && $skin !== '' && !$oModuleModel->isInstalledSkin($this->module_path, $skin))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
 	/**
 	 * @brief Check that the number kept in a draft may be used as an upload target of the current writer
 	 * A comment number is never accepted. A number issued to or restored by this session is accepted. Any other number

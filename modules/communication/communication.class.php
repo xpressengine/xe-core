@@ -8,6 +8,24 @@
  */
 class communication extends ModuleObject
 {
+	/**
+	 * Check the owner of a sent, received or archived message copy.
+	 *
+	 * @param object $message
+	 * @param int|string $member_srl
+	 * @return bool
+	 */
+	public static function isMessageOwner($message, $member_srl)
+	{
+		if(!is_object($message) || !is_scalar($member_srl) || !preg_match('/^[1-9][0-9]*$/D', (string)$member_srl))
+		{
+			return false;
+		}
+
+		$owner = $message->message_type === 'S' ? $message->sender_srl : $message->receiver_srl;
+		// String comparison also works for large sequence IDs on 32-bit PHP.
+		return is_scalar($owner) && (string)$owner === (string)$member_srl;
+	}
 
 	/**
 	 * Implement if additional tasks are necessary when installing

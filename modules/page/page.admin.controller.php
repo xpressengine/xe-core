@@ -26,28 +26,45 @@ class pageAdminController extends page
 		$args = Context::getRequestVars();
 		$args->module = 'page';
 		$args->mid = $args->page_name;	//because if mid is empty in context, set start page mid
-		$args->path = (!$args->path) ? '' : $args->path;
-		$args->mpath = (!$args->mpath) ? '' : $args->mpath;
 		unset($args->page_name);
 
 		if($args->use_mobile != 'Y') $args->use_mobile = '';
 		// Check if an original module exists by using module_srl
+		$module_info = new stdClass();
 		if($args->module_srl)
 		{
-			$columnList = array('module_srl');
+			$columnList = array('module_srl', 'module');
 			$module_info = $oModuleModel->getModuleInfoByModuleSrl($args->module_srl, $columnList);
 			if($module_info->module_srl != $args->module_srl)
 			{
 				unset($args->module_srl);
+				$module_info = new stdClass();
 			}
-			else
+			elseif($module_info->module != 'page')
 			{
-				foreach($args as $key=>$val)
-				{
-					$module_info->{$key} = $val;
-				}
-				$args = $module_info;
+				return new BaseObject(-1, 'msg_invalid_request');
 			}
+		}
+
+		// Only the administrator decides which file or address an outside page shows. Check this before anything is saved
+		$logged_info = Context::get('logged_info');
+		if($logged_info->is_admin == 'Y')
+		{
+			$args->path = (!$args->path) ? '' : $args->path;
+			$args->mpath = (!$args->mpath) ? '' : $args->mpath;
+		}
+		elseif(!$this->_isPageSourceKept($args, $module_info))
+		{
+			return new BaseObject(-1, 'msg_not_permitted');
+		}
+
+		if($args->module_srl)
+		{
+			foreach($args as $key=>$val)
+			{
+				$module_info->{$key} = $val;
+			}
+			$args = $module_info;
 		}
 
 		switch ($args->page_type)
@@ -97,11 +114,28 @@ class pageAdminController extends page
 	}
 
 	/**
+	 * @brief Check that the request keeps the type and the paths of the page. A new page has no path
+	 */
+	private function _isPageSourceKept($args, $module_info)
+	{
+		foreach($args as $key => $val)
+		{
+			// Names are trimmed when they are saved, and some databases cut them at a character they do not know
+			if(preg_match('/[^\x21-\x7e]/', $key)) return FALSE;
+
+			$name = strtolower($key);
+			if($name != 'path' && $name != 'mpath' && ($name != 'page_type' || !$module_info->module_srl)) continue;
+			if($key !== $name || !is_scalar($val) || trim($val) !== (string)$module_info->{$name}) return FALSE;
+		}
+		return TRUE;
+	}
+
+	/**
 	 * @brief Page Modify
 	 */
 	function procPageAdminUpdate()
 	{
-		$this->procPageAdminInsert();
+		return $this->procPageAdminInsert();
 	}
 
 	function putDocumentsInPageToArray($target, &$array)
@@ -352,8 +386,11 @@ class pageAdminController extends page
 		if(!isset($this->module_info->{$target}) || (isset($this->module_info->{$target}) && $this->module_info->{$target} !== $document_srl))
 		{
 			$oModuleController = getController('module');
-			$this->module_info->{$target} = $document_srl;
-			$oModuleController->updateModule($this->module_info);
+			// $this->module_info also has the skin settings, which must not be saved as the settings of the page
+			$oModuleModel = getModel('module');
+			$module_info = $oModuleModel->getModuleInfoByModuleSrl($this->module_info->module_srl);
+			$module_info->{$target} = $document_srl;
+			$oModuleController->updateModule($module_info);
 		}
 
 		// 오류 발생시 멈춤

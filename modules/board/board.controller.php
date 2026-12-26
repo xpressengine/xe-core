@@ -18,6 +18,39 @@ class boardController extends board
 	}
 
 	/**
+	 * Bind the board form to its author before document and comment triggers run.
+	 * Guest names are form fields. Member profiles are filled by the controllers.
+	 *
+	 * @param object $obj
+	 * @param documentItem|commentItem|null $source Original item when editing
+	 */
+	private function setBoardAuthor($obj, $source = NULL)
+	{
+		unset($obj->member_srl, $obj->user_id);
+		if($source)
+		{
+			if(!$source->get('member_srl'))
+			{
+				return;
+			}
+			$obj->member_srl = $source->get('member_srl');
+			$obj->user_id = $source->get('user_id');
+		}
+		elseif(Context::get('is_logged'))
+		{
+			$logged_info = Context::get('logged_info');
+			$obj->member_srl = $logged_info->member_srl;
+			$obj->user_id = htmlspecialchars_decode($logged_info->user_id);
+		}
+		else
+		{
+			return;
+		}
+
+		unset($obj->user_name, $obj->nick_name, $obj->email_address, $obj->homepage);
+	}
+
+	/**
 	 * @brief insert document
 	 **/
 	function procBoardInsertDocument()
@@ -100,6 +133,7 @@ class boardController extends board
 		else
 		{
 			$bAnonymous = false;
+			$this->setBoardAuthor($obj, $is_update ? $oDocument : NULL);
 		}
 
 		if($obj->is_secret == 'Y' || strtoupper($obj->status == 'SECRET'))
@@ -339,6 +373,11 @@ class boardController extends board
 		// if comment_srl is not existed, then insert the comment
 		if($comment->comment_srl != $obj->comment_srl)
 		{
+			if(!$bAnonymous)
+			{
+				$this->setBoardAuthor($obj);
+			}
+
 			// insertComment() does not check the number of an anonymous comment
 			if($bAnonymous && !checkUserSequence($obj->comment_srl))
 			{
@@ -372,6 +411,15 @@ class boardController extends board
 			if(!$comment->isGranted())
 			{
 				return new BaseObject(-1,'msg_not_permitted');
+			}
+
+			if($bAnonymous)
+			{
+				$obj->member_srl = -abs($comment->get('member_srl'));
+			}
+			else
+			{
+				$this->setBoardAuthor($obj, $comment);
 			}
 
 			// decides who can manage the comment while its document is in trash

@@ -967,7 +967,8 @@ class moduleAdminController extends module
 
 		if($mid)
 		{
-			$moduleInfo = $oModuleModel->getModuleInfoByMid($mid);
+			$siteInfo = Context::get('site_module_info');
+			$moduleInfo = $oModuleModel->getModuleInfoByMid($mid, $siteInfo->site_srl);
 		}
 		else
 		{
@@ -979,6 +980,11 @@ class moduleAdminController extends module
 			return $this->stop(-1, 'msg_module_not_exists');
 		}
 
+		if($isSkinFix === 'Y' && $skinName !== '' && $skinName !== NULL
+			&& !$oModuleModel->isModuleSkin($moduleInfo->module, $skinName, $skinType))
+		{
+			return new BaseObject(-1, 'msg_invalid_request');
+		}
 		$skinTargetValue = ($skinType == 'M') ? 'mskin' : 'skin';
 		$layoutTargetValue = ($skinType == 'M') ? 'mlayout_srl' : 'layout_srl';
 		$skinFixTargetValue = ($skinType == 'M') ? 'is_mskin_fix' : 'is_skin_fix';
@@ -995,7 +1001,7 @@ class moduleAdminController extends module
 
 		if($isSkinFix == 'Y')
 		{
-			$moduleInfo->{$skinTargetValue} = $skinName;
+			if($skinName !== '' && $skinName !== NULL) $moduleInfo->{$skinTargetValue} = $skinName;
 			$skinVars = json_decode($skinVars);
 
 			if(is_array($skinVars))

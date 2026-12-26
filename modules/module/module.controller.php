@@ -526,11 +526,9 @@ class moduleController extends module
 		$columnList = array('module_srl', 'site_srl', 'browser_title', 'mid');
 		$module_info = $oModuleModel->getModuleInfoByModuleSrl($args->module_srl);
 
-		if(!$args->site_srl || !$args->browser_title)
-		{
-			if(!$args->site_srl) $args->site_srl = (int)$module_info->site_srl;
-			if(!$args->browser_title) $args->browser_title = $module_info->browser_title;
-		}
+		// The site is a condition of the query. With another one only the extra vars would be saved
+		$args->site_srl = (int)$module_info->site_srl;
+		if(!$args->browser_title) $args->browser_title = $module_info->browser_title;
 
 		$args->browser_title = strip_tags($args->browser_title);
 
@@ -675,14 +673,24 @@ class moduleController extends module
 
 		$site_module_info = Context::get('site_module_info');
 
-		$oModuleModel = getModel('module');
-		$output = $oModuleModel->getModuleInfoByModuleSrl($module_srl);
+		// Use the stored site number. Extra variables can override a zero site_srl.
+		$lookup = new stdClass();
+		$lookup->module_srl = $module_srl;
+		$output = executeQuery('module.getMidInfo', $lookup, array('mid', 'site_srl'));
+		if(!$output->toBool()) return $output;
+		if(!isset($output->data->mid, $output->data->site_srl)) return new BaseObject(-1, 'msg_invalid_request');
 
 		$args = new stdClass();
-		$args->url = $output->mid;
+		$args->url = $output->data->mid;
 		$args->is_shortcut = 'N';
 		if(!$site_srl) $args->site_srl = $site_module_info->site_srl;
 		else $args->site_srl = $site_srl;
+
+		// A menu item of another site belongs to a different module with the same mid
+		if((int)$output->data->site_srl !== (int)$args->site_srl)
+		{
+			return $this->onlyDeleteModule($module_srl);
+		}
 
 		unset($output);
 
@@ -1191,6 +1199,18 @@ class moduleController extends module
 
 
 	/**
+	 * @brief Check if the current member may change a file of the file box, which all sites share
+	 */
+	private function isFileBoxOwner($module_filebox_srl)
+	{
+		$logged_info = Context::get('logged_info');
+		if($logged_info->is_admin == 'Y') return true;
+
+		$output = getModel('module')->getModuleFileBox($module_filebox_srl);
+		return $logged_info->member_srl && $output->data->member_srl == $logged_info->member_srl;
+	}
+
+	/**
 	 * @brief Add and update a file into the file box
 	 */
 	function procModuleFileBoxAdd()
@@ -1223,7 +1243,8 @@ class moduleController extends module
 
 		$ext = strtolower(substr(strrchr($vars->addfile['name'],'.'),1));
 		$vars->ext = $ext;
-		if($vars->filter) $filter = explode(',',$vars->filter);
+		// Site administrators may upload images only, whatever the request asks for
+		if($vars->filter && $logged_info->is_admin == 'Y') $filter = explode(',',$vars->filter);
 		else $filter = array('jpg','jpeg','gif','png');
 		if(!in_array($ext,$filter)) return new BaseObject(-1, 'msg_error_occured');
 
@@ -1232,6 +1253,8 @@ class moduleController extends module
 		// update
 		if($module_filebox_srl > 0)
 		{
+			if(!$this->isFileBoxOwner($module_filebox_srl)) return new BaseObject(-1, 'msg_not_permitted');
+
 			$vars->module_filebox_srl = $module_filebox_srl;
 			$output = $this->updateModuleFileBox($vars);
 		}
@@ -1358,6 +1381,7 @@ class moduleController extends module
 
 		$module_filebox_srl = Context::get('module_filebox_srl');
 		if(!$module_filebox_srl) return new BaseObject(-1, 'msg_invalid_request');
+		if(!$this->isFileBoxOwner($module_filebox_srl)) return new BaseObject(-1, 'msg_not_permitted');
 		$vars = new stdClass();
 		$vars->module_filebox_srl = $module_filebox_srl;
 		$output = $this->deleteModuleFileBox($vars);
