@@ -69,7 +69,7 @@ class pageMobile extends pageView
 				else 
 				{
 					$oWidgetController = getController('widget');
-					$page_content = $oWidgetController->transWidgetCode($this->module_info->mcontent);
+					$page_content = $oWidgetController->transWidgetCodeForPageCache($this->module_info->mcontent, $this->module_info->module_srl);
 					FileHandler::writeFile($cache_file, $page_content);
 				}
 			} 
@@ -101,14 +101,14 @@ class pageMobile extends pageView
 		{
 			$document_srl = $this->module_info->mdocument_srl;
 			$oDocument->setDocument($document_srl);
-			Context::set('document_srl', $document_srl);
 		}
 		if(!$oDocument->isExists())
 		{
 			$document_srl = $this->module_info->document_srl;
 			$oDocument->setDocument($document_srl);
-			Context::set('document_srl', $document_srl);
 		}
+		if(!$this->isReadableArticle($oDocument)) return Context::getLang('msg_not_permitted');
+		Context::set('document_srl', $document_srl);
 		Context::set('oDocument', $oDocument);
 
 		if($this->module_info->mskin)

@@ -86,7 +86,7 @@ class pageView extends page
 			else
 			{
 				$oWidgetController = getController('widget');
-				$page_content = $oWidgetController->transWidgetCode($this->module_info->content);
+				$page_content = $oWidgetController->transWidgetCodeForPageCache($this->module_info->content, $this->module_info->module_srl);
 				FileHandler::writeFile($this->cache_file, $page_content);
 			}
 		}
@@ -109,6 +109,7 @@ class pageView extends page
 		{
 			$document_srl = $this->module_info->document_srl;
 			$oDocument->setDocument($document_srl);
+			if(!$this->isReadableArticle($oDocument)) return Context::getLang('msg_not_permitted');
 			Context::set('document_srl', $document_srl);
 		}
 		Context::set('oDocument', $oDocument);

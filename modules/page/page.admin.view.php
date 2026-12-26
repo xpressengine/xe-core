@@ -205,7 +205,7 @@ class pageAdminView extends page
 		}
 		else if ($this->module_info->page_type == 'ARTICLE')
 		{
-			$this->_setArticleTypeContentModify(true);
+			return $this->_setArticleTypeContentModify(true);
 		}
 	}
 
@@ -223,7 +223,7 @@ class pageAdminView extends page
 		}
 		else if ($this->module_info->page_type == 'ARTICLE')
 		{
-			$this->_setArticleTypeContentModify();
+			return $this->_setArticleTypeContentModify();
 		}
 	}
 
@@ -294,6 +294,7 @@ class pageAdminView extends page
 		{
 			$oDocument->add('module_srl', $this->module_info->module_srl);
 		}
+		if(!$this->isReadableArticle($oDocument)) return new BaseObject(-1, 'msg_not_permitted');
 
 		Context::addJsFilter($this->module_path.'tpl/filter', 'insert_article.xml');
 		Context::set('oDocument', $oDocument);
