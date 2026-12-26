@@ -900,6 +900,9 @@ class documentController extends document
 		$trigger_output = ModuleHandler::triggerCall('document.updateReadedCount', 'before', $oDocument);
 		if(!$trigger_output->toBool()) return $trigger_output;
 
+		// The point module checks the points again each time the document is opened
+		unset($_SESSION['banned_document'][$document_srl]);
+
 		// Pass if read count is increaded on the session information
 		if($_SESSION['readed_document'][$document_srl]) return false;
 
