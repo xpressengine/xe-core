@@ -263,12 +263,24 @@ class pageAdminController extends page
 		$oWidgetController = getController('widget');
 		$oWidgetController->recompileWidget($content);
 
+		$expiry_failed = FALSE;
 		if($module_info->page_type == 'WIDGET' || $module_info->page_type == 'OUTSIDE')
 		{
 			$path = _XE_PATH_ . 'files/cache/' . ($module_info->page_type == 'OUTSIDE' ? 'opage/' : 'page/');
 			$prefix = (int)$module_info->module_srl . '.';
 			foreach(FileHandler::readDir($path, '/^' . preg_quote($prefix, '/') . '/') as $suffix)
 			{
+				// Force a refresh but retain the last successful remote response on failure.
+				if($module_info->page_type == 'OUTSIDE'
+					&& preg_match('/\.remote\.[a-f0-9]{64}\.cache\.php$/', $suffix))
+				{
+					$file = $path . $prefix . $suffix;
+					if(is_file($file) && !@touch($file, 1))
+					{
+						$expiry_failed = TRUE;
+					}
+					continue;
+				}
 				FileHandler::removeFile($path . $prefix . $suffix);
 			}
 		}
@@ -279,6 +291,11 @@ class pageAdminController extends page
 			$object_key = 'mid_info:' . $module_info->module_srl;
 			$cache_key = $oCacheHandler->getGroupKey('site_and_module', $object_key);
 			$oCacheHandler->delete($cache_key);
+		}
+
+		if($expiry_failed)
+		{
+			return new BaseObject(-1, 'msg_external_page_expiry_failed');
 		}
 	}
 
@@ -309,7 +326,7 @@ class pageAdminController extends page
 		$document_srl = $obj->document_srl;
 
 		// 이미 존재하는 글인지 체크
-		$oDocument = $oDocumentModel->getDocument($obj->document_srl, true);
+		$oDocument = $oDocumentModel->getDocument($obj->document_srl);
 
 		$bAnonymous = false;
 		$target = ($obj->ismobile == 'Y') ? 'mdocument_srl' : 'document_srl';
@@ -317,6 +334,10 @@ class pageAdminController extends page
 		// 이미 존재하는 경우 수정
 		if($oDocument->isExists() && $oDocument->document_srl == $obj->document_srl) 
 		{
+			if(!$oDocument->isGranted())
+			{
+				return new BaseObject(-1, 'msg_not_permitted');
+			}
 			$output = $oDocumentController->updateDocument($oDocument, $obj);
 			$msg_code = 'success_updated';
 		}

@@ -81,6 +81,8 @@ class rssAdminController extends rss
 
 		if(is_array($openRssList))
 		{
+			if(!getModel('module')->isModuleManager(array_keys($openRssList))) return new BaseObject(-1, 'msg_not_permitted');
+
 			foreach($openRssList AS $module_srl=>$open_rss)
 			{
 				if(!$module_srl || !$open_rss)

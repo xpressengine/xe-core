@@ -109,8 +109,7 @@ class commentItem extends BaseObject
 			return TRUE;
 		}
 
-		$grant = Context::get('grant');
-		if($grant->manager)
+		if($this->isManager())
 		{
 			return TRUE;
 		}
@@ -121,6 +120,48 @@ class commentItem extends BaseObject
 		}
 
 		return FALSE;
+	}
+
+	/**
+	 * Check whether the logged-in member manages the module this comment belongs to.
+	 * The document decides the module. The requested mid may be another module, and
+	 * module_srl of the comment can differ from the document it is shown in.
+	 *
+	 * @return bool
+	 */
+	function isManager()
+	{
+		static $managers = array();
+		static $modules = array();
+
+		$logged_info = Context::get('logged_info');
+		if(!$logged_info->member_srl)
+		{
+			return FALSE;
+		}
+
+		$document_srl = $this->get('document_srl');
+		if(!isset($modules[$document_srl]))
+		{
+			// getDocument() would change which translation the rest of the page shows.
+			$args = new stdClass();
+			$args->document_srl = $document_srl;
+			$output = executeQuery('document.getDocument', $args, array('module_srl'));
+			$modules[$document_srl] = ($output->toBool() && $output->data) ? $output->data->module_srl : 0;
+		}
+		// no module while the document is in trash
+		$module_srl = $modules[$document_srl] ? $modules[$document_srl] : $this->get('module_srl');
+
+		// Comment lists ask for every comment, and getGrant() runs queries each time.
+		$key = $module_srl . ':' . $logged_info->member_srl;
+		if(!isset($managers[$key]))
+		{
+			$oModuleModel = getModel('module');
+			$grant = $oModuleModel->getGrant($oModuleModel->getModuleInfoByModuleSrl($module_srl), $logged_info);
+			$managers[$key] = $grant->manager ? TRUE : FALSE;
+		}
+
+		return $managers[$key];
 	}
 
 	function setGrant()

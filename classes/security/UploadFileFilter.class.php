@@ -42,7 +42,7 @@ class UploadFileFilter
 				return false;
 			}
 			if(preg_match('/^(wm[va]|mpe?g|avi|flv|mp[1-4]|as[fx]|wav|midi?|moo?v|qt|r[am]{1,2}|m4v)$/D', $ext)
-				&& !self::_isMedia($mimetype, $ext, $first4kb))
+				&& !self::_isMedia($mimetype, $ext, $first4kb, $filesize))
 			{
 				fclose($fp);
 				return false;
@@ -79,26 +79,44 @@ class UploadFileFilter
 	}
 
 	/**
-	 * Check whether a file can be the audio or video that its extension claims.
-	 *
-	 * fileinfo cannot name every valid media file. Accept its generic answers
-	 * unless the file starts with markup, which a browser might render.
-	 *
-	 * @param string $mimetype
-	 * @param string $ext
-	 * @param string $head Beginning of the file
-	 * @return bool
+	 * Keep media exceptions specific to the format. Some versions of
+	 * fileinfo report newer MP4 brands and clipped MP3s as binary data.
 	 */
-	protected static function _isMedia($mimetype, $ext, $head)
+	protected static function _isMedia($mimetype, $ext, $head, $filesize)
 	{
-		if(preg_match('@^(?:audio|video)/@', $mimetype))
+		if(preg_match('@^(?:audio|video)/@', $mimetype)) return true;
+
+		if($ext === 'rm' && $mimetype === 'application/vnd.rn-realmedia')
 		{
+			return substr($head, 0, 4) === '.RMF';
+		}
+		if($ext === 'ram' && $mimetype === 'text/plain' && strlen($head) === $filesize)
+		{
+			// RAM is a list of stream URLs. XML-based ASX is a separate format.
+			$lines = preg_split('/[\r\n]+/', trim($head));
+			foreach($lines as $line)
+			{
+				if(!preg_match('@^(?:rtsp|pnm|https?)://[^\s<>]+$@iD', $line)) return false;
+			}
 			return true;
 		}
-		if($mimetype === 'application/octet-stream' || $mimetype === 'application/vnd.rn-realmedia'
-			|| ($ext === 'ram' && $mimetype === 'text/plain'))
+
+		if($mimetype !== 'application/octet-stream') return false;
+		if(preg_match('/^(?:\xEF\xBB\xBF)?\s*</', $head)) return false;
+		if($ext === 'mp4' && substr($head, 4, 4) === 'ftyp')
 		{
-			return !preg_match('/^(?:\xEF\xBB\xBF)?\s*</', $head);
+			$box = unpack('Nsize', substr($head, 0, 4));
+			return $box['size'] >= 16 && $box['size'] <= strlen($head) && $box['size'] % 4 === 0
+				&& in_array(substr($head, 8, 4), array('iso5', 'iso6', 'XAVC'), true);
+		}
+		if($ext === 'mp3' && preg_match('/\xFF[\xE2\xE3\xF2\xF3\xFA\xFB]/', $head, $frame, PREG_OFFSET_CAPTURE))
+		{
+			// Retry fileinfo at the first complete MPEG Layer III frame.
+			$info = finfo_open(FILEINFO_MIME_TYPE);
+			if(!$info) return false;
+			$type = finfo_buffer($info, substr($head, $frame[0][1]));
+			finfo_close($info);
+			return $type === 'audio/mpeg';
 		}
 		return false;
 	}
@@ -191,7 +209,7 @@ class UploadFileFilter
 		return false;
 	}
 
-	protected static function _getMimetype($file)
+	protected static function _getMimetype($file, $trim_subtype = false)
 	{
 		if(!extension_loaded('fileinfo'))
 		{
@@ -201,6 +219,11 @@ class UploadFileFilter
 		$finfo = finfo_open(FILEINFO_MIME_TYPE);
 		$mime_type = finfo_file($finfo, $file);
 		finfo_close($finfo);
+
+		if($trim_subtype)
+		{
+			$mime_type = strstr($mime_type, '/', true);
+		}
 
 		return $mime_type;
 	}

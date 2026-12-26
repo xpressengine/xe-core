@@ -252,6 +252,17 @@ class commentAdminController extends comment
 			return $this->stop('msg_cart_is_null');
 		}
 
+		// check and process the same IDs
+		$comment_srl_list = array_map('intval', $comment_srl_list);
+		$oCommentModel = getModel('comment');
+		foreach($comment_srl_list as $comment_srl)
+		{
+			if($comment_srl && !$oCommentModel->getComment($comment_srl)->isManager())
+			{
+				return $this->stop('msg_not_permitted');
+			}
+		}
+
 		$oCommentController = getController('comment');
 		// begin transaction
 		$oDB = DB::getInstance();
@@ -332,7 +343,7 @@ class commentAdminController extends comment
 		for($i = 0; $i < $comment_count; $i++)
 		{
 			$comment_srl = $comment_srl_list[$i];
-			$oComment = $oCommentModel->getComment($comment_srl, TRUE);
+			$oComment = $oCommentModel->getComment($comment_srl);
 
 			if(!$oComment->get('member_srl') || $oComment->get('member_srl') == $sender_member_srl)
 			{
@@ -389,12 +400,12 @@ class commentAdminController extends comment
 		$oDB = DB::getInstance();
 		$oDB->begin();
 
-		$comment_srl = Context::get('comment_srl');
+		$comment_srl = (int) Context::get('comment_srl');
 		$oCommentModel = getModel('comment');
 		$oCommentController = getController('comment');
 		$oComment = $oCommentModel->getComment($comment_srl, false);
 
-		if(!$oComment->isGranted()) return $this->stop('msg_not_permitted');
+		if(!$oComment->isManager()) return $this->stop('msg_not_permitted');
 
 		$message_content = "";
 		$this->_moveCommentToTrash(array($comment_srl), $oCommentController, $oDB, $message_content);
@@ -508,7 +519,8 @@ class commentAdminController extends comment
 		$obj->homepage = $originObject->homepage;
 		$obj->is_secret = $originObject->is_secret;
 		$obj->notify_message = $originObject->notify_message;
-		$obj->module_srl = $originObject->module_srl;
+		// the document may have moved while the comment was in trash
+		$obj->module_srl = getModel('document')->getDocument($originObject->document_srl)->get('module_srl');
 
 		$oCommentController = getController('comment');
 		$output = $oCommentController->insertComment($obj, true);

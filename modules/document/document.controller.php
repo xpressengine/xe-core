@@ -528,6 +528,11 @@ class documentController extends document
 			}
 			$obj->content = nl2br($obj->content);
 		}
+		// Remove iframe and script if not a top adminisrator in the session.
+		if($logged_info->is_admin != 'Y')
+		{
+			$obj->content = removeHackTag($obj->content);
+		}
 		// Change not extra vars but language code of the original document if document's lang_code is different from author's setting.
 		if($source_obj->get('lang_code') != Context::getLangType())
 		{
@@ -550,11 +555,6 @@ class documentController extends document
 				$obj->title = $document_output->data->title;
 				$obj->content = $document_output->data->content;
 			}
-		}
-		// Remove iframe and script if not a top adminisrator in the session.
-		if($logged_info->is_admin != 'Y')
-		{
-			$obj->content = removeHackTag($obj->content);
 		}
 		// if temporary document, regdate is now setting
 		if($source_obj->get('status') == $this->getConfigStatus('temp')) $obj->regdate = date('YmdHis');
@@ -1712,6 +1712,12 @@ class documentController extends document
 		$args->parent_srl = (int)$args->parent_srl;
 
 		$oDocumentModel = getModel('document');
+		// The category and its parent must belong to the module checked above.
+		foreach(array($args->category_srl, $args->parent_srl) as $category_srl)
+		{
+			$category_info = $category_srl ? $oDocumentModel->getCategory($category_srl) : null;
+			if($category_info && $category_info->module_srl != $args->module_srl) return new BaseObject(-1, 'msg_not_permitted');
+		}
 
 		$oDB = &DB::getInstance();
 		$oDB->begin();
@@ -1775,6 +1781,12 @@ class documentController extends document
 		$module_info = $oModuleModel->getModuleInfoByModuleSrl($source_category->module_srl, $columnList);
 		$grant = $oModuleModel->getGrant($module_info, Context::get('logged_info'));
 		if(!$grant->manager) return new BaseObject(-1,'msg_not_permitted');
+		// The new parent or sibling must belong to the same module.
+		foreach(array($parent_category_srl, $target_category_srl) as $category_srl)
+		{
+			$category_info = $category_srl ? $oDocumentModel->getCategory($category_srl) : null;
+			if($category_info && $category_info->module_srl != $source_category->module_srl) return new BaseObject(-1, 'msg_not_permitted');
+		}
 
 		// First child of the parent_category_srl
 		$source_args = new stdClass;
@@ -1828,8 +1840,6 @@ class documentController extends document
 		// List variables
 		$args = Context::gets('module_srl','category_srl');
 
-		$oDB = &DB::getInstance();
-		$oDB->begin();
 		// Check permissions
 		$oModuleModel = getModel('module');
 		$columnList = array('module_srl', 'module');
@@ -1840,9 +1850,13 @@ class documentController extends document
 		$oDocumentModel = getModel('document');
 		// Get original information
 		$category_info = $oDocumentModel->getCategory($args->category_srl);
+		if($category_info->module_srl != $args->module_srl) return new BaseObject(-1, 'msg_not_permitted');
 		if($category_info->parent_srl) $parent_srl = $category_info->parent_srl;
 		// Display an error that the category cannot be deleted if it has a child node
 		if($oDocumentModel->getCategoryChlidCount($args->category_srl)) return new BaseObject(-1, 'msg_cannot_delete_for_child');
+
+		$oDB = &DB::getInstance();
+		$oDB->begin();
 		// Remove from the DB
 		$output = $this->deleteCategory($args->category_srl);
 		if(!$output->toBool())
@@ -2296,7 +2310,7 @@ class documentController extends document
 		$cart = Context::get('cart');
 		$document_srl_list = (!is_array($cart)) ? explode('|@|', $cart) : $cart;
 
-		array_map(function ($value) { return (int)$value; }, $document_srl_list);
+		$document_srl_list = array_map('intval', $document_srl_list);
 
 		$document_srl_count = count($document_srl_list);
 
@@ -2351,7 +2365,8 @@ class documentController extends document
 			if(!$module_srl) return new BaseObject(-1, 'fail_to_move');
 
 			$output = $oDocumentAdminController->copyDocumentModule($document_srl_list, $module_srl, $category_srl);
-			if(!$output->toBool()) return new BaseObject(-1, 'fail_to_move');
+			// Other errors can carry the query and the driver's text.
+			if(!$output->toBool()) return $output->get('unreadable_srls') ? $output : new BaseObject(-1, 'fail_to_move');
 
 			$msg_code = 'success_copied';
 		}
@@ -2407,6 +2422,7 @@ class documentController extends document
 		$module_srl = Context::get('target_module_srl');
 		if(preg_match('/^([0-9,]+)$/',$module_srl)) $module_srl = explode(',',$module_srl);
 		else $module_srl = array($module_srl);
+		if(!getModel('module')->isModuleManager($module_srl)) return new BaseObject(-1, 'msg_not_permitted');
 
 		$document_config = new stdClass();
 		$document_config->use_history = Context::get('use_history');
@@ -2487,6 +2503,12 @@ class documentController extends document
 			$obj->document_srl = $output->get('document_srl');
 			$oDocument = $oDocumentModel->getDocument($obj->document_srl, $this->grant->manager);
 		}
+		// Only pass through the filter's own notice. Later queries can change the DB error state.
+		if(!$output->toBool())
+		{
+			if($output instanceof SpamfilterDeniedWord) return $output;
+			return new BaseObject(-1, 'msg_error_occured');
+		}
 		// Set the attachment to be invalid state
 		if($oDocument->hasUploadedFiles())
 		{
@@ -2513,8 +2535,12 @@ class documentController extends document
 		if(count($documentSrlList) > 0)
 		{
 			$oDocumentModel = getModel('document');
-			$columnList = array('document_srl', 'title', 'nick_name', 'status');
+			$columnList = array('document_srl', 'module_srl', 'member_srl', 'title', 'nick_name', 'status');
 			$documentList = $oDocumentModel->getDocuments($documentSrlList, $this->grant->is_admin, false, $columnList);
+			foreach((array)$documentList as $oDocument)
+			{
+				if(!$oDocument->isGranted()) return new BaseObject(-1, 'msg_not_permitted');
+			}
 		}
 		else
 		{

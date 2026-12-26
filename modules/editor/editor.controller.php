@@ -295,12 +295,13 @@ class editorController extends editor
 			else return new BaseObject(-1, 'msg_invalid_request');
 		}
 
-		$existing = DB::getInstance()->executeQuery('editor.getSavedDocument', $args, array('member_srl', 'certify_key'), 'master');
+		$existing = DB::getInstance()->executeQuery('editor.getSavedDocument', $args, array('member_srl', 'certify_key', 'document_srl'), 'master');
 		if(!($existing instanceof BaseObject)) return new BaseObject(-1, 'msg_error_occured');
 		if(!$existing->toBool()) return $existing;
 		if(!isset($existing->data)) return new BaseObject(-1, 'msg_error_occured');
 		$rows = is_array($existing->data) ? $existing->data : array($existing->data);
 		$update = false;
+		$saved_srl = 0;
 		foreach($rows as $row)
 		{
 			// An IP may be shared with other members or guests. Do not treat
@@ -308,7 +309,14 @@ class editorController extends editor
 			if(isset($args->ipaddress) && ($row->member_srl || $row->certify_key)) continue;
 			if(count($rows) > 1) return new BaseObject(-1, 'msg_autosave_conflict');
 			$update = true;
+			$saved_srl = (int)$row->document_srl;
 		}
+
+		// The number becomes the upload target when the draft is restored. Keep it only if it was issued to
+		// or restored by this session, or is already in this draft. Otherwise save the text without it.
+		$args->document_srl = (int)$args->document_srl;
+		if($args->document_srl !== $saved_srl && !checkUserSequence($args->document_srl)) $args->document_srl = 0;
+
 		if(isset($cookie))
 		{
 			$key = isset($args->certify_key) ? $args->certify_key : Password::createSecureSalt(40);
@@ -356,7 +364,11 @@ class editorController extends editor
 
 		$saved_doc = $oEditorModel->getSavedDoc(null);
 
-		$oFileController->setUploadInfo($editor_sequence, $saved_doc->document_srl);
+		// Restoring a draft must not enable uploads for an editor that this session has not opened with them.
+		if(!empty($_SESSION['upload_info'][$editor_sequence]->enabled))
+		{
+			$oFileController->setUploadInfo($editor_sequence, $saved_doc->document_srl);
+		}
 		$vars = $this->getVariables();
 		$this->add("editor_sequence", $editor_sequence);
 		$this->add("key", $primary_key);
@@ -413,7 +425,8 @@ class editorController extends editor
 		$oSaved = $oDocumentModel->getDocument($saved_doc->document_srl);
 		if(!$oSaved->isExists())
 		{
-			if($mode)
+			// The trigger deletes the attachments of this number.
+			if($mode && (!$saved_doc->document_srl || $this->isOwnUploadTarget($saved_doc->document_srl)))
 			{
 				$output = executeQuery('editor.getSavedDocument', $args);
 				$output = ModuleHandler::triggerCall('editor.deleteSavedDoc', 'after', $saved_doc);

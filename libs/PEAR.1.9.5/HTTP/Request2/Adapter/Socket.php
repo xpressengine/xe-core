@@ -847,7 +847,7 @@ class HTTP_Request2_Adapter_Socket extends HTTP_Request2_Adapter
             }
             $path        = $url->getPath();
             $query       = $url->getQuery();
-            $requestUrl .= (empty($path)? '/': $path) . (empty($query)? '': '?' . $query);
+            $requestUrl .= (empty($path)? '/': $path) . (strlen($query)? '?' . $query: '');
         }
 
         if ('1.1' == $this->request->getConfig('protocol_version')

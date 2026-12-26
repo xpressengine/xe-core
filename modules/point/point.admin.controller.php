@@ -169,6 +169,8 @@ class pointAdminController extends point
 		// In case of batch configuration of several modules
 		if(preg_match('/^([0-9,]+)$/',$module_srl)) $module_srl = explode(',',$module_srl);
 		else $module_srl = array($module_srl);
+		if(!getModel('module')->isModuleManager($module_srl)) return new BaseObject(-1, 'msg_not_permitted');
+
 		// Save configurations
 		$oModuleController = getController('module');
 		for($i=0;$i<count($module_srl);$i++)

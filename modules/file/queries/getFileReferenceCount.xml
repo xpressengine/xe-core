@@ -1,0 +1,11 @@
+<query id="getFileReferenceCount" action="select">
+    <tables>
+        <table name="files" />
+    </tables>
+    <columns>
+        <column name="count(*)" alias="count" />
+    </columns>
+    <conditions>
+        <condition operation="equal" column="uploaded_filename" var="uploaded_filename" notnull="notnull" />
+    </conditions>
+</query>

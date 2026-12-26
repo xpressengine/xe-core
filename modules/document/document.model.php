@@ -1037,6 +1037,7 @@ class documentModel extends document
 		{
 			return new BaseObject(-1, 'msg_invalid_request');
 		}
+		if($category_info->module_srl != $module_srl) return new BaseObject(-1, 'msg_not_permitted');
 
 		$this->add('category_info', $category_info);
 	}
@@ -1306,6 +1307,13 @@ class documentModel extends document
 			}
 			else
 				$sortIndex = 'list_order';
+		}
+
+		// An existing extra variable named nick_name takes precedence.
+		if(isset($obj->sort_by_nick_name) && $obj->sort_by_nick_name === TRUE
+			&& !$isExtraVars && $obj->sort_index === 'nick_name')
+		{
+			$sortIndex = 'nick_name';
 		}
 		$returnObj = new stdClass();
 		$returnObj->sort_index = $sortIndex;

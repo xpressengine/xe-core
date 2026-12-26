@@ -166,6 +166,13 @@ class moduleAdminController extends module
 			}
 		}
 
+		if($module_info->module == 'page' && $extra_vars->page_type == 'ARTICLE')
+		{
+			require_once _XE_PATH_ . 'modules/file/file.transfer.php';
+			$output = XEAttachmentTransfer::checkOriginals(array($extra_vars->document_srl, $extra_vars->mdocument_srl), TRUE);
+			if(!$output->toBool()) return $isProc ? $output : NULL;
+		}
+
 		$oDB = &DB::getInstance();
 		$oDB->begin();
 		// Copy a module
@@ -195,31 +202,33 @@ class moduleAdminController extends module
 			}
 			$module_srl = $output->get('module_srl');
 
+			// Each clone copies the original documents, not those of the previous clone.
+			$clone_vars = clone $extra_vars;
 			if($module_info->module == 'page' && $extra_vars->page_type == 'ARTICLE')
 			{
 				// copy document
 				$oDocumentAdminController = getAdminController('document');
-				$copyOutput = $oDocumentAdminController->copyDocumentModule(array($extra_vars->document_srl), $module_srl, $module_info->category_srl);
-				$document_srls = $copyOutput->get('copied_srls');
-				if($document_srls && count($document_srls) > 0)
+				foreach(array('document_srl', 'mdocument_srl') as $name)
 				{
-					$extra_vars->document_srl = array_pop($document_srls);
-				}
+					$document_srl = $extra_vars->{$name};
+					if(!$document_srl) continue;
+					$copyOutput = $oDocumentAdminController->copyDocumentModule(array($document_srl), $module_srl, $module_info->category_srl);
+					$copied_srls = $copyOutput->get('copied_srls');
+					$clone_vars->{$name} = is_array($copied_srls) ? array_pop($copied_srls) : NULL;
+					if($copyOutput->toBool() && $clone_vars->{$name} && $clone_vars->{$name} != $document_srl) continue;
 
-				if($extra_vars->mdocument_srl)
-				{
-					$copyOutput = $oDocumentAdminController->copyDocumentModule(array($extra_vars->mdocument_srl), $module_srl, $module_info->category_srl);
-					$copiedSrls = $copyOutput->get('copied_srls');
-					if($copiedSrls && count($copiedSrls) > 0)
-					{
-						$extra_vars->mdocument_srl = array_pop($copiedSrls);
-					}
+					// The new page must not edit the document of the original one.
+					$oDB->rollback();
+					// The menu cache was written before the rollback.
+					$menuConfig = $oModuleModel->getModuleConfig('menu');
+					getAdminController('menu')->makeXmlFile($menuConfig->unlinked_menu_srl);
+					return $this->_returnByProc($isProc, 'msg_error_occured');
 				}
 			}
 
 			// Grant module permissions
 			if(count($grant) > 0) $oModuleController->insertModuleGrants($module_srl, $grant);
-			if($extra_vars) $oModuleController->insertModuleExtraVars($module_srl, $extra_vars);
+			$oModuleController->insertModuleExtraVars($module_srl, $clone_vars);
 
 			if($moduleSkinVars) $oModuleController->insertModuleSkinVars($module_srl, $moduleSkinVars);
 			if($moduleMobileSkinVars) $oModuleController->insertModuleMobileSkinVars($module_srl, $moduleMobileSkinVars);
