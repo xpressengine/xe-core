@@ -205,6 +205,124 @@ class documentItem extends BaseObject
 		return $_SESSION['accessible'][$this->document_srl]==true?true:false;
 	}
 
+	/**
+	 * Check whether the current user can open this document in the site and module it belongs to.
+	 * The content of a secret document may still be hidden. Use isReadable() before showing the content.
+	 * A partially loaded document needs module_srl, member_srl, status and is_notice.
+	 *
+	 * @param object $grant Grants of the current user on the module of this document, if they are already known
+	 * @param bool $consultation Whether the consultation function limits the current user, if it is already known
+	 * @return bool
+	 */
+	function isViewable($grant = null, $consultation = null)
+	{
+		if(!$this->isExists()) return false;
+
+		$module = $this->_getModuleForReading($grant === null);
+		if(!$module) return false;
+		$module_grant = $grant === null ? $module->grant : $grant;
+
+		// Not every module declares the list and view grants
+		if(empty($module_grant->access) || (isset($module->grant_info->list) && empty($module_grant->list))) return false;
+
+		// The consultation function shows a member only notices and own documents. A guest cannot use the board
+		$logged_info = Context::get('logged_info');
+		if($consultation === null)
+		{
+			$consultation = $module->consultation && empty($module_grant->manager) && empty($module_grant->consultation_read);
+			if($consultation && empty($logged_info->member_srl)) return false;
+		}
+		if($consultation && !$this->isNotice() && abs($this->get('member_srl')) != $logged_info->member_srl) return false;
+
+		$is_open = !isset($module->grant_info->view) || !empty($module_grant->view);
+		if($is_open && $this->getStatus() != 'TEMP') return true;
+
+		return $this->_isGrantedInModule($grant);
+	}
+
+	/**
+	 * Check whether the current user can read the content of this document in the site and module it belongs to.
+	 * isAccessible() only tells whether this session has opened the document before.
+	 *
+	 * @param object $grant Grants of the current user on the module of this document, if they are already known
+	 * @param bool $consultation Whether the consultation function limits the current user, if it is already known
+	 * @return bool
+	 */
+	function isReadable($grant = null, $consultation = null)
+	{
+		if(!$this->isViewable($grant, $consultation)) return false;
+
+		return !$this->isSecret() || $this->_isGrantedInModule($grant);
+	}
+
+	/**
+	 * Check whether the user is a manager or the author, or has entered the password.
+	 * If the caller knows the grants, use isGranted() as getContent() does. The board calls setGrant() for a manager.
+	 * Otherwise look at the site of the module, and do not read the grants again for each document.
+	 *
+	 * @param object $grant Grants of the current user on the module of this document, if they are already known
+	 * @return bool
+	 */
+	private function _isGrantedInModule($grant)
+	{
+		if($grant !== null) return $this->isGranted();
+
+		$module = $this->_getModuleForReading(true);
+		if($module->grant->manager || $_SESSION['own_document'][$this->document_srl]) return true;
+
+		$logged_info = Context::get('logged_info');
+		return $logged_info->member_srl && abs($this->get('member_srl')) == $logged_info->member_srl;
+	}
+
+	/**
+	 * Get the module of this document and the grants of the current user on it. Kept for each module, not for each document.
+	 *
+	 * @param bool $load_grant
+	 * @return object|null
+	 */
+	private function _getModuleForReading($load_grant)
+	{
+		static $modules = array();
+
+		$logged_info = Context::get('logged_info');
+		$module_srl = (int)$this->get('module_srl');
+		$key = $module_srl . '.' . (int)$logged_info->member_srl;
+
+		$oModuleModel = getModel('module');
+		if(!isset($modules[$key]))
+		{
+			$module_info = $module_srl ? $oModuleModel->getModuleInfoByModuleSrl($module_srl) : null;
+			if(!$module_info || !$module_info->module) return null;
+
+			$modules[$key] = new stdClass();
+			$modules[$key]->info = $module_info;
+			$modules[$key]->consultation = $module_info->consultation == 'Y';
+			$modules[$key]->grant_info = $oModuleModel->getModuleActionXml($module_info->module)->grant;
+			$modules[$key]->grant = null;
+		}
+
+		$module = $modules[$key];
+		if($load_grant && $module->grant === null)
+		{
+			// getGrant() looks at the current site and the groups of the member on it. Show it the site of the module instead
+			$member_info = $logged_info;
+			$site_module_info = Context::get('site_module_info');
+			$is_other_site = $module->info->site_srl != $site_module_info->site_srl;
+			if($is_other_site)
+			{
+				if($logged_info->member_srl)
+				{
+					$member_info = clone $logged_info;
+					$member_info->group_list = getModel('member')->getMemberGroups($logged_info->member_srl, $module->info->site_srl);
+				}
+				Context::set('site_module_info', $module->info);
+			}
+			$module->grant = $oModuleModel->getGrant($module->info, $member_info);
+			if($is_other_site) Context::set('site_module_info', $site_module_info);
+		}
+		return $module;
+	}
+
 	function allowComment()
 	{
 		// init write, document is not exists. so allow comment status is true

@@ -225,8 +225,7 @@ class seoController extends seo
 	}
 
 	/**
-	 * Check the grants, the consultation function and the TEMP status, as the document page of the board does.
-	 * Any screen can carry a document_srl, even one that has just refused the document.
+	 * Check whether the user can open the document. Any screen can carry a document_srl, even one that has just refused the document.
 	 * This does not check a secret document. The caller has to check isSecret().
 	 *
 	 * @param documentItem $oDocument
@@ -250,36 +249,7 @@ class seoController extends seo
 			return true;
 		}
 
-		// getGrant() looks at the groups of the current site, so treat a member as a guest in a module of another site
-		$logged_info = Context::get('logged_info');
-		if($module_info->site_srl != Context::get('site_module_info')->site_srl)
-		{
-			$logged_info = null;
-		}
-
-		$grant = $oModuleModel->getGrant($module_info, $logged_info, $xml_info);
-
-		// getGrant() may leave out a grant that the user does not have, so ask the module whether it uses the grant
-		if(empty($grant->access) || (isset($xml_info->grant->list) && empty($grant->list)))
-		{
-			return false;
-		}
-
-		// the consultation function of the board shows a member only notices and own documents
-		if($module_info->consultation == 'Y' && empty($grant->manager) && empty($grant->consultation_read))
-		{
-			if(empty($logged_info->member_srl) || (!$oDocument->isNotice() && abs($oDocument->get('member_srl')) != $logged_info->member_srl))
-			{
-				return false;
-			}
-		}
-
-		if(!empty($grant->manager) || $oDocument->isGranted())
-		{
-			return true;
-		}
-
-		return (!isset($xml_info->grant->view) || !empty($grant->view)) && $oDocument->getStatus() != 'TEMP';
+		return $oDocument->isViewable();
 	}
 
 	function triggerAfterFileDeleteFile($data)

@@ -93,17 +93,13 @@ class boardMobile extends boardView
 			return new BaseObject(-1, "msg_invalid_request");
 		}
 		
-		if(!$this->grant->list || $this->grant->view == false || ($this->module_info->consultation == 'Y' && !$this->grant->manager && !$this->grant->consultation_read))
-		{
-			return new BaseObject(-1, "msg_not_permitted");
-		}
-		
 		$oDocument = $oDocumentModel->getDocument($document_srl);
 		if(!$oDocument->isExists() || !$this->module_srl || $oDocument->get('module_srl') != $this->module_srl)
 		{
 			return new BaseObject(-1, "msg_invalid_request");
 		}
-		if($oDocument->getStatus() == 'TEMP' && !$oDocument->isGranted())
+		// A secret document gives an empty list. See documentItem::getComments()
+		if(!$oDocument->isViewable($this->grant, $this->consultation))
 		{
 			return new BaseObject(-1, "msg_not_permitted");
 		}
