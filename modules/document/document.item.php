@@ -91,9 +91,12 @@ class documentItem extends BaseObject
 
 		// cache controll
 		$oCacheHandler = CacheHandler::getInstance('object');
-		if($oCacheHandler->isSupport())
+		$cache_key = null;
+		if($oCacheHandler->isSupport() && !is_array($this->document_srl))
 		{
-			$cache_key = 'document_item:' . getNumberingPath($this->document_srl) . $this->document_srl;
+			// The query uses only the integer part of the value, so make the cache key from the same number
+			$document_srl = (int)$this->document_srl;
+			$cache_key = 'document_item:' . getNumberingPath($document_srl) . $document_srl;
 			$document_item = $oCacheHandler->get($cache_key);
 			if($document_item !== false)
 			{
@@ -110,10 +113,15 @@ class documentItem extends BaseObject
 			$document_item = $output->data;
 
 				//insert in cache
-			if($document_item && $oCacheHandler->isSupport())
+			if($document_item && $cache_key)
 			{
 				$oCacheHandler->put($cache_key, $document_item);
 			}
+		}
+		elseif(!$output->data)
+		{
+			// The document was deleted after it had been cached
+			$document_item = null;
 		}
 		else
 		{

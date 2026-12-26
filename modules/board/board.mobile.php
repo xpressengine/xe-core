@@ -93,7 +93,7 @@ class boardMobile extends boardView
 			return new BaseObject(-1, "msg_invalid_request");
 		}
 		
-		if($this->grant->view == false || ($this->module_info->consultation == 'Y' && !$this->grant->manager && !$this->grant->consultation_read))
+		if(!$this->grant->list || $this->grant->view == false || ($this->module_info->consultation == 'Y' && !$this->grant->manager && !$this->grant->consultation_read))
 		{
 			return new BaseObject(-1, "msg_not_permitted");
 		}

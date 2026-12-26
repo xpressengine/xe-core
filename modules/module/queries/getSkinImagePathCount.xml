@@ -1,0 +1,12 @@
+<query id="getSkinImagePathCount" action="select">
+    <tables>
+        <table name="module_skins" />
+    </tables>
+    <columns>
+        <column name="count(*)" alias="count" />
+    </columns>
+    <conditions>
+        <condition operation="like_prefix" column="value" var="path" notnull="notnull" />
+        <condition operation="notequal" column="module_srl" var="excluded_module_srl" filter="number" notnull="notnull" pipe="and" />
+    </conditions>
+</query>

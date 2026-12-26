@@ -313,11 +313,11 @@ class boardView extends board
 		}
 
 		/**
-		 *check the document view grant
+		 *check the document view grant. Like the board page, the API needs the list grant as well
 		 **/
 		if($oDocument->isExists())
 		{
-			if(!$this->grant->view && !$oDocument->isGranted())
+			if(!$this->grant->list || (!$this->grant->view && !$oDocument->isGranted()))
 			{
 				$oDocument = $oDocumentModel->getDocument(0);
 				Context::set('document_srl','',true);

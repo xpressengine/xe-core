@@ -283,7 +283,11 @@ class commentAdminController extends comment
 		// comment into trash
 		if($isTrash == 'true')
 		{
-			$this->_moveCommentToTrash($comment_srl_list, $oCommentController, $oDB, $message_content);
+			$output = $this->_moveCommentToTrash($comment_srl_list, $oCommentController, $oDB, $message_content);
+			if(!$output->toBool())
+			{
+				return new BaseObject(-1, 'msg_error_occured');
+			}
 		}
 
 		$deleted_count = 0;
@@ -357,8 +361,8 @@ class commentAdminController extends comment
 	}
 
 	/**
-	 * comment move to trash
-	 * @return void|object
+	 * Keep the comments in the trash. The caller deletes them only if it succeeds
+	 * @return object
 	 */
 	function _moveCommentToTrash($commentSrlList, &$oCommentController, &$oDB, $message_content = NULL)
 	{
@@ -368,14 +372,25 @@ class commentAdminController extends comment
 		{
 			$logged_info = Context::get('logged_info');
 			$oCommentModel = getModel('comment');
-			$commentItemList = $oCommentModel->getComments($commentSrlList);
+			$commentItemList = (array)$oCommentModel->getComments($commentSrlList);
+			if(count($commentItemList) < count(array_unique(array_filter($commentSrlList))))
+			{
+				$oDB->rollback();
+				return new BaseObject(-1, 'msg_invalid_request');
+			}
 			$oTrashAdminController = getAdminController('trash');
 
 			foreach($commentItemList AS $key => $oComment)
 			{
 				$oTrashVO = new TrashVO();
 				$oTrashVO->setTrashSrl(getNextSequence());
-				$oTrashVO->setTitle(trim(strip_tags($oComment->variables['content'])));
+				// Only the display title is limited to 250 characters. Keep the full comment for restoration.
+				$title = trim(strip_tags($oComment->variables['content']));
+				if(strlen($title) > 250 && preg_match('/^.{250}/us', $title, $prefix))
+				{
+					$title = $prefix[0];
+				}
+				$oTrashVO->setTitle($title);
 				$oTrashVO->setOriginModule('comment');
 				$oTrashVO->setSerializedObject(serialize($oComment->variables));
 				$oTrashVO->setDescription($message_content);
@@ -388,6 +403,8 @@ class commentAdminController extends comment
 				}
 			}
 		}
+
+		return new BaseObject();
 	}
 
 	/**
@@ -408,10 +425,19 @@ class commentAdminController extends comment
 		if(!$oComment->isManager()) return $this->stop('msg_not_permitted');
 
 		$message_content = "";
-		$this->_moveCommentToTrash(array($comment_srl), $oCommentController, $oDB, $message_content);
+		$output = $this->_moveCommentToTrash(array($comment_srl), $oCommentController, $oDB, $message_content);
+		if(!$output->toBool())
+		{
+			return new BaseObject(-1, 'msg_error_occured');
+		}
 
 		$isTrash = true;
 		$output = $oCommentController->deleteComment($comment_srl, TRUE, $isTrash);
+		if(!$output->toBool())
+		{
+			$oDB->rollback();
+			return $output;
+		}
 
 		$oDB->commit();
 

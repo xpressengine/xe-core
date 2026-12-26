@@ -161,6 +161,12 @@
 		<value xml:lang="en"><![CDATA[Please enter the location of external document. Both absolute path such as '/path1/path2/sample.php' or relative path such as '../path2/sample.php' can be used. If you input the path like 'http://url/sample.php', the result will be received and then displayed. This is current XE's absolute path. ]]></value>
 		<value xml:lang="jp"><![CDATA[外部ドキュメントの位置を入力してください。 /path1/path2/sample.phpのような絶対パス、もしくは../path2/sample.phpのような相対パス両方とも使用できます。 http://url/sample.phpのように使用すると、該当ページをウェブへ転送し、出力します。 現在、XEがインストールされている絶対パスは、次のとおりです。 ]]></value>
 	</item>
+	<item name="about_opage_path_admin">
+		<value xml:lang="ko"><![CDATA[최고 관리자만 바꿀 수 있습니다.]]></value>
+		<value xml:lang="en"><![CDATA[Only the super administrator can change this.]]></value>
+		<value xml:lang="jp"><![CDATA[最高管理者のみ変更できます。]]></value>
+		<value xml:lang="zh-TW"><![CDATA[只有最高管理員可以變更。]]></value>
+	</item>
 	<item name="opage_mobile_path">
 		<value xml:lang="ko"><![CDATA[모바일용 외부 문서 위치]]></value>
 		<value xml:lang="en"><![CDATA[Location of External Document for Mobile View]]></value>

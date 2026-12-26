@@ -22,16 +22,14 @@ class moduleView extends module
 	function dispModuleSkinInfo()
 	{
 		$selected_module = Context::get('selected_module');
-		$skin = urlencode(preg_replace("/[^a-z0-9-_]+/i", '', Context::get('skin')));
-		// Get modules/skin information
-		$module_path = sprintf("./modules/%s/", $selected_module);
-		if(!is_dir($module_path)) $this->stop("msg_invalid_request");
-
-		$skin_info_xml = sprintf("%sskins/%s/skin.xml", $module_path, $skin);
-		if(!file_exists($skin_info_xml)) $this->stop("msg_invalid_request");
-
+		$skin = Context::get('skin');
 		$oModuleModel = getModel('module');
-		$skin_info = $oModuleModel->loadSkinInfo($module_path, $skin);
+		if(!$oModuleModel->isModuleSkin($selected_module, $skin, 'P'))
+		{
+			return $this->stop('msg_invalid_request');
+		}
+		$skin_info = $oModuleModel->loadSkinInfo(ModuleHandler::getModulePath($selected_module), $skin);
+		if(!$skin_info) return $this->stop('msg_invalid_request');
 		Context::set('skin_info', $skin_info);
 
 		$this->setLayoutFile("popup_layout");

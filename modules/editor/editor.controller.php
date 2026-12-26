@@ -116,6 +116,7 @@ class editorController extends editor
 			$module_srl[] = $srl;
 		}
 
+		if(!$this->hasValidEditorSkins()) return new BaseObject(-1, 'msg_invalid_request');
 		$editor_config = new stdClass;
 		$editor_config->editor_skin = Context::get('editor_skin');
 		$editor_config->comment_editor_skin = Context::get('comment_editor_skin');
@@ -165,7 +166,13 @@ class editorController extends editor
 		$oModuleController = getController('module');
 		foreach($module_srl as $srl)
 		{
-			$oModuleController->insertModulePartConfig('editor', $srl, $editor_config);
+			$settings = clone $editor_config;
+			if(!isset($settings->editor_skin, $settings->comment_editor_skin))
+			{
+				$previous = $oModuleModel->getModulePartConfig('editor', $srl);
+				$this->keepEditorSkins($settings, $previous);
+			}
+			$oModuleController->insertModulePartConfig('editor', $srl, $settings);
 		}
 
 		$this->setError(-1);

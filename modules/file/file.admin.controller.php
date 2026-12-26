@@ -34,15 +34,35 @@ class fileAdminController extends file
 		$args->module_srl = $module_srl;
 		$output = executeQuery('file.deleteModuleFiles', $args);
 		if(!$output->toBool()) return $output;
-		// Remove the file
-		foreach(array('images', 'binaries') as $type)
+		// A copied module can still use an image in the original module's directory.
+		$db = DB::getInstance();
+		$cleanup = function($committed) use ($db, $module_srl)
 		{
-			// Posts that moved away without their originals still refer to this directory.
-			$args = new stdClass();
-			$args->path = sprintf('./files/attach/%s/%s/', $type, $module_srl);
-			$moved = DB::getInstance()->executeQuery('file.getFilesCount', $args, NULL, 'master');
-			if($moved->toBool() && !$moved->data->count) FileHandler::removeDir($args->path);
-		}
+			if(!$committed) return;
+			foreach(array('images', 'binaries') as $type)
+			{
+				$args = new stdClass();
+				$args->path = sprintf('./files/attach/%s/%s/', $type, $module_srl);
+				if(!is_dir($args->path)) continue;
+
+				// Moved posts may still refer to this directory.
+				$queries = array('file.getFilesCount');
+				if($type === 'images')
+				{
+					$args->excluded_module_srl = $module_srl;
+					$queries[] = 'module.getSkinImagePathCount';
+					$queries[] = 'module.getMobileSkinImagePathCount';
+				}
+				foreach($queries as $query)
+				{
+					$refs = $db->executeQuery($query, $args, NULL, 'master');
+					if(!$refs->toBool() || !isset($refs->data->count) || (string)$refs->data->count !== '0') continue 2;
+				}
+				FileHandler::removeDir($args->path);
+			}
+		};
+		if(!$db->onTransactionEnd($cleanup)) $cleanup(TRUE);
+
 		// Remove the file list obtained from the DB
 		$path = array();
 		$cnt = count($files);
