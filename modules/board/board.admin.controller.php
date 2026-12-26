@@ -54,10 +54,15 @@ class boardAdminController extends board {
 		if($args->module_srl) {
 			$module_info = $oModuleModel->getModuleInfoByModuleSrl($args->module_srl);
 			if($module_info->module_srl != $args->module_srl) unset($args->module_srl);
+			// Saving would turn another module, such as a page, into a board
+			else if($module_info->module != 'board') return new BaseObject(-1, 'msg_invalid_request');
 		}
 
 		// insert/update the board module based on module_srl
 		if(!$args->module_srl) {
+			// The manager of a board can come here too, but only the administrator of the site can add one
+			$args->site_srl = (int)$args->site_srl;
+			if(!$oModuleModel->isSiteAdmin(Context::get('logged_info'), $args->site_srl)) return new BaseObject(-1, 'msg_not_permitted');
 			$args->hide_category = 'N';
 			$output = $oModuleController->insertModule($args);
 			$msg_code = 'success_registed';
@@ -120,8 +125,13 @@ class boardAdminController extends board {
 			$args->order_type = 'asc';
 		}
 
+		// Saving would turn another module, such as a page, into a board
+		$module_info = getModel('module')->getModuleInfoByModuleSrl($args->module_srl);
+		if($module_info->module != 'board') return new BaseObject(-1, 'msg_invalid_request');
+
 		$oModuleController = getController('module');
 		$output = $oModuleController->updateModule($args);
+		if(!$output->toBool()) return $output;
 
 		// for grant info, Register Admin ID
 		$oModuleController->deleteAdminId($args->module_srl);

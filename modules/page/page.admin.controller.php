@@ -94,6 +94,9 @@ class pageAdminController extends page
 		// Insert/update depending on module_srl
 		if(!$args->module_srl)
 		{
+			// The manager of a page can come here too, but only the administrator of the site can add one
+			$args->site_srl = (int)$args->site_srl;
+			if(!$oModuleModel->isSiteAdmin(Context::get('logged_info'), $args->site_srl)) return new BaseObject(-1, 'msg_not_permitted');
 			$output = $oModuleController->insertModule($args);
 			$msg_code = 'success_registed';
 		}
