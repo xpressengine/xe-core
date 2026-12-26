@@ -500,7 +500,7 @@ class content extends WidgetHandler
 
 				$content_item = new contentItem($rss->title);
 				$content_item->setContentsLink($rss->link);
-				$content_item->setTitle($item->title);
+				$content_item->setFeedTitle($item->title);
 				$content_item->setNickName(max($item->author,$item->{'dc:creator'}));
 				//$content_item->setCategory($item->category);
 				$item->description = preg_replace('!<a href=!is','<a target="_blank" rel="noopener" href=', $item->description);
@@ -539,7 +539,7 @@ class content extends WidgetHandler
 
 				$content_item = new contentItem($rss->title);
 				$content_item->setContentsLink($rss->link);
-				$content_item->setTitle($item->title);
+				$content_item->setFeedTitle($item->title);
 				$content_item->setNickName(max($item->author,$item->{'dc:creator'}));
 				//$content_item->setCategory($item->category);
 				$item->description = preg_replace('!<a href=!is','<a target="_blank" rel="noopener" href=', $item->description);
@@ -604,11 +604,9 @@ class content extends WidgetHandler
 				else if($links->attrs->rel == 'alternate') $item->link = $links->attrs->href;
 
 				$content_item->setContentsLink($rss->link);
-				if($item->title)
-				{
-					if(stripos($value->title->attrs->type, "html") === FALSE) $item->title = $value->title->body;
-				}
-				$content_item->setTitle($item->title);
+				$type = isset($value->title->attrs->type) ? strtolower($value->title->attrs->type) : 'text';
+				$is_html = $type === 'html' || $type === 'xhtml';
+				$content_item->setFeedTitle($is_html ? $item->title : $value->title->body, $is_html ? 'html' : 'text');
 				$content_item->setNickName(max($item->author,$item->{'dc:creator'}));
 				$content_item->setAuthorSite($value->author->uri->body);
 
@@ -618,7 +616,7 @@ class content extends WidgetHandler
 
 				if(($item->content && stripos($value->content->attrs->type, "html") === FALSE) || (!$item->content && stripos($value->summary->attrs->type, "html") === FALSE))
 				{
-					$item->description = htmlspecialchars($item->description, ENT_COMPAT | ENT_HTML401, 'UTF-8', false);
+					$item->description = htmlspecialchars($item->description, ENT_COMPAT, 'UTF-8', false);
 
 				}
 
@@ -818,6 +816,27 @@ class contentItem extends BaseObject
 	{
 		$this->add('title', strip_tags($title));
 	}
+
+	// Atom declares its title type. In RSS, preserve literal angle brackets
+	// and remove paired formatting without treating every '<' as a tag.
+	function setFeedTitle($title, $type = 'rss')
+	{
+		if($type === 'html')
+		{
+			$title = strip_tags($title);
+		}
+		elseif($type === 'rss')
+		{
+			$title = preg_replace_callback('@<(/?)(a|b|big|br|code|del|div|em|font|h[1-6]|i|img|ins|li|mark|ol|p|s|small|span|strike|strong|sub|sup|u|ul)(?:\s+[a-z-]+\s*=[^>]*)?\s*/?>@i', function($tag) use ($title)
+			{
+				if($tag[1] || in_array(strtolower($tag[2]), array('br', 'img'))) return '';
+				return stripos($title, '</' . $tag[2] . '>') === false ? $tag[0] : '';
+			}, $title);
+		}
+		$this->setTitle(htmlspecialchars($title, ENT_COMPAT, 'UTF-8', false));
+		$this->add('feed_title', true);
+	}
+
 	function setThumbnail($thumbnail)
 	{
 		$this->add('thumbnail', $thumbnail);
@@ -871,9 +890,15 @@ class contentItem extends BaseObject
 	}
 	function getTitle($cut_size = 0, $tail='...')
 	{
-		$title = htmlspecialchars($this->get('title'), ENT_COMPAT | ENT_HTML401, 'UTF-8', false);
+		$title = htmlspecialchars($this->get('title'), ENT_COMPAT, 'UTF-8', false);
 
-		if($cut_size) $title = cut_str($title, $cut_size, $tail);
+		if($cut_size && $this->get('feed_title'))
+		{
+			// Measure the displayed text, not the length of its HTML entities.
+			$text = html_entity_decode($title, ENT_QUOTES, 'UTF-8');
+			$title = htmlspecialchars(cut_str($text, $cut_size, $tail), ENT_COMPAT, 'UTF-8');
+		}
+		elseif($cut_size) $title = cut_str($title, $cut_size, $tail);
 
 		$attrs = array();
 		if($this->get('title_bold') == 'Y') $attrs[] = 'font-weight:bold';
