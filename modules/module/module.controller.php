@@ -526,11 +526,9 @@ class moduleController extends module
 		$columnList = array('module_srl', 'site_srl', 'browser_title', 'mid');
 		$module_info = $oModuleModel->getModuleInfoByModuleSrl($args->module_srl);
 
-		if(!$args->site_srl || !$args->browser_title)
-		{
-			if(!$args->site_srl) $args->site_srl = (int)$module_info->site_srl;
-			if(!$args->browser_title) $args->browser_title = $module_info->browser_title;
-		}
+		// The site is a condition of the query. With another one only the extra vars would be saved
+		$args->site_srl = (int)$module_info->site_srl;
+		if(!$args->browser_title) $args->browser_title = $module_info->browser_title;
 
 		$args->browser_title = strip_tags($args->browser_title);
 

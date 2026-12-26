@@ -1802,7 +1802,7 @@ class moduleModel extends module
 			}
 			foreach($output->data as $key => $val)
 			{
-				if(in_array($val->name, array('mid','module')) || $val->value == 'Array') continue;
+				if(in_array($val->name, array('mid','module','site_srl')) || $val->value == 'Array') continue;
 
 				if(!isset($extra_vars[$val->module_srl]))
 				{
