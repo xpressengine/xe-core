@@ -78,6 +78,12 @@ class fileModel extends file
 				}
 			}
 
+			// 편집 중인 대상이 아니면 글이나 댓글을 읽을 수 있어야 함
+			if(!$is_own_target && !$this->isReadableTarget($upload_target_srl))
+			{
+				return new BaseObject(-1, 'msg_not_permitted');
+			}
+
 			// 등록되지 않은 첨부는 편집 중인 세션에만 반환
 			$tmp_files = $this->getFiles($upload_target_srl, array(), 'file_srl', !$is_own_target);
 			if(!$tmp_files) $tmp_files = array();
@@ -126,6 +132,37 @@ class fileModel extends file
 		$this->add('allowed_attach_size', $allowed_attach_size);
 		$this->add('allowed_filesize', $allowed_filesize);
 		$this->add('allowed_filetypes', $allowed_filetypes);
+	}
+
+	/**
+	 * Check whether the current user can read the document or the comment a file is attached to
+	 * The author and the managers can use the attachments even if the board does not show them the document.
+	 * Files of a page, of a layout or of another module are not attached to either. Their module has to check them.
+	 *
+	 * @param int $upload_target_srl
+	 * @return bool
+	 */
+	function isReadableTarget($upload_target_srl)
+	{
+		$oDocumentModel = getModel('document');
+		$oDocument = $oDocumentModel->getDocument($upload_target_srl);
+		if(!$oDocument->isExists())
+		{
+			$oComment = getModel('comment')->getComment($upload_target_srl);
+			if(!$oComment->isExists() || $oComment->isGranted()) return true;
+
+			$oDocument = $oDocumentModel->getDocument($oComment->get('document_srl'));
+			if($oComment->isSecret() && !$oComment->isAccessible()) return false;
+			// The document does not show a comment which waits for approval. Other modules can keep comments on their own items
+			$module_srl = $oDocument->isExists() ? $oDocument->get('module_srl') : $oComment->get('module_srl');
+			if(!$oComment->get('status') && getController('comment')->isModuleUsingPublishValidation($module_srl)) return false;
+			if(!$oDocument->isExists()) return true;
+		}
+		if($oDocument->isGranted() || $oDocument->isReadable()) return true;
+
+		// A faceoff layout keeps its documents under the number of the layout, which has no grants
+		$module_info = getModel('module')->getModuleInfoByModuleSrl($oDocument->get('module_srl'));
+		return !$module_info->module && !$oDocument->isSecret();
 	}
 
 	/**
