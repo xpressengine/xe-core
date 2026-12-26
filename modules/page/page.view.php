@@ -161,7 +161,7 @@ class pageView extends page
 				}
 				elseif($writer)
 				{
-					$this->saveRemotePage($cache_file, $content);
+					$this->savePageCache($cache_file, $content);
 				}
 			}
 			if($lock)
@@ -216,7 +216,7 @@ class pageView extends page
 	/**
 	 * Replace the previous response only after a complete write on the same filesystem.
 	 */
-	private function saveRemotePage($cache_file, $content)
+	private function savePageCache($cache_file, $content)
 	{
 		$directory = dirname($cache_file);
 		$temp = @tempnam($directory, 'opage');
@@ -236,56 +236,102 @@ class pageView extends page
 	}
 
 	/**
-	 * @brief Create a cache file in order to include if it is an internal file
+	 * Only the selected, PHP-free HTML source can be an XE template.
+	 * A script's output is already rendered, including on cache hits.
 	 */
 	function executeFile($target_file, $caching_interval, $cache_file)
 	{
-		// Cancel if the file doesn't exist
-		if(!file_exists(FileHandler::getRealPath($target_file))) return;
-
-		// Get a path and filename
-		$tmp_path = explode('/',$cache_file);
-		$filename = $tmp_path[count($tmp_path)-1];
-		$filepath = preg_replace('/'.$filename."$/i","",$cache_file);
-		$cache_file = FileHandler::getRealPath($cache_file);
-
-		$level = ob_get_level();
-		// Verify cache
-		if($caching_interval <1 || !file_exists($cache_file) || filemtime($cache_file) + $caching_interval*60 <= $_SERVER['REQUEST_TIME'] || filemtime($cache_file)<filemtime($target_file))
+		$source = FileHandler::getRealPath($target_file);
+		if(!is_file($source) || !is_readable($source))
 		{
-			if(file_exists($cache_file)) FileHandler::removeFile($cache_file);
+			return;
+		}
 
-			// Read a target file and get content
-			ob_start();
-			include(FileHandler::getRealPath($target_file));
-			$content = ob_get_clean();
-			// Replace relative path to the absolute path 
-			$this->path = str_replace('\\', '/', realpath(dirname($target_file))) . '/';
-			$content = preg_replace_callback('/(target=|src=|href=|url\()("|\')?([^"\'\)]+)("|\'\))?/is',array($this,'_replacePath'),$content);
-			$content = preg_replace_callback('/(<!--%import\()(\")([^"]+)(\")/is',array($this,'_replacePath'),$content);
-
-			FileHandler::writeFile($cache_file, $content);
-			// Include and then Return the result
-			if(!file_exists($cache_file)) return;
-			// Attempt to compile
+		if($this->isLocalTemplate($source))
+		{
 			$oTemplate = &TemplateHandler::getInstance();
-			$script = $oTemplate->compileDirect($filepath, $filename);
-
-			FileHandler::writeFile($cache_file, $script);
+			$content = $oTemplate->compile(dirname($source), basename($source));
+		}
+		else
+		{
+			$content = $this->getLocalOutput($source, $caching_interval, $cache_file);
 		}
 
-		$__Context = &$GLOBALS['__Context__'];
-		$__Context->tpl_path = $filepath;
+		// Keep image, link and stylesheet paths relative to the selected file.
+		$this->path = str_replace('\\', '/', realpath(dirname($source))) . '/';
+		$content = preg_replace_callback('/(target=|src=|href=|url\()("|\')?([^"\'\)]+)("|\'\))?/is',array($this,'_replacePath'),$content);
+		return preg_replace_callback('/(<!--%import\()(")([^"]+)(")/is',array($this,'_replacePath'),$content);
+	}
 
+	private function isLocalTemplate($source)
+	{
+		if(!preg_match('/\.html?$/i', $source))
+		{
+			return FALSE;
+		}
+
+		$html = @file_get_contents($source);
+		if($html === FALSE)
+		{
+			return FALSE;
+		}
+		// Plain HTML needs no lexer. PHP 5 can also use ASP or script tags.
+		if(strpos($html, '<?') === FALSE && strpos($html, '<%') === FALSE && stripos($html, '<script') === FALSE)
+		{
+			return TRUE;
+		}
+
+		if(function_exists('token_get_all'))
+		{
+			$tokens = token_get_all($html);
+			return count($tokens) === 1 && $tokens[0][0] === T_INLINE_HTML;
+		}
+
+		// On hosts without the tokenizer, treat ambiguous files as scripts.
+		return FALSE;
+	}
+
+	private function getLocalOutput($source, $caching_interval, $cache_file)
+	{
+		if($caching_interval < 1)
+		{
+			return $this->renderLocalFile($source);
+		}
+
+		// Do not reuse the old compiled page or a different source's output.
+		$cache_file = FileHandler::getRealPath($cache_file);
+		$directory = dirname($cache_file);
+		$slot = basename($cache_file, '.cache.php');
+		$file = $directory . '/' . $slot . '.local.' . hash('sha256', $source) . '.cache.php';
+		// Keep cached bytes inert even when served by a PHP handler.
+		$header = '<?php exit; ?>';
+		if(is_file($file) && filemtime($file) >= filemtime($source)
+			&& filemtime($file) + $caching_interval * 60 > $_SERVER['REQUEST_TIME'])
+		{
+			$data = @file_get_contents($file);
+			if($data !== FALSE && strncmp($data, $header, strlen($header)) === 0)
+			{
+				$content = base64_decode(substr($data, strlen($header)), TRUE);
+				if($content !== FALSE)
+				{
+					return $content;
+				}
+			}
+		}
+
+		$content = $this->renderLocalFile($source);
+		if(FileHandler::makeDir($directory))
+		{
+			$this->savePageCache($file, $header . base64_encode($content));
+		}
+		return $content;
+	}
+
+	private function renderLocalFile($target_file)
+	{
 		ob_start();
-		include($cache_file);
-
-		$contents = '';
-		while (ob_get_level() - $level > 0) {
-			$contents .= ob_get_contents();
-			ob_end_clean();
-		}
-		return $contents;
+		include($target_file);
+		return ob_get_clean();
 	}
 
 	function _replacePath($matches)
