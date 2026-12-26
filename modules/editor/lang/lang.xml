@@ -387,6 +387,14 @@
 		<value xml:lang="ko"><![CDATA[자동 저장하려면 제목을 250자 이내로 줄여 주세요.]]></value>
 		<value xml:lang="en"><![CDATA[Shorten the title to 250 characters or fewer to enable autosave.]]></value>
 	</item>
+	<item name="msg_autosave_failed">
+		<value xml:lang="ko"><![CDATA[자동 저장하지 못했습니다. 작성 중인 글을 따로 복사해 두세요. 이모지가 있으면 저장되지 않을 수 있습니다.]]></value>
+		<value xml:lang="en"><![CDATA[Autosave failed. Keep a copy of your text. Emoji can prevent it from being saved.]]></value>
+	</item>
+	<item name="msg_autosave_unconfirmed">
+		<value xml:lang="ko"><![CDATA[자동 저장 여부를 확인하지 못했습니다. 작성 중인 글을 따로 복사해 두세요.]]></value>
+		<value xml:lang="en"><![CDATA[Autosave could not be confirmed. Keep a copy of your text.]]></value>
+	</item>
 	<item name="msg_autosave_conflict">
 		<value xml:lang="ko"><![CDATA[기존 임시 저장본이 여러 개여서 자동 저장하지 못했습니다.]]></value>
 		<value xml:lang="en"><![CDATA[Autosave stopped because multiple drafts already exist.]]></value>

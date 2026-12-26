@@ -34,9 +34,9 @@ class editorController extends editor
 		}
 		catch(Exception $e)
 		{
-			return new BaseObject(-1, 'msg_error_occured');
+			return new BaseObject(-1, 'msg_autosave_failed');
 		}
-		if(!($output instanceof BaseObject)) return new BaseObject(-1, 'msg_error_occured');
+		if(!($output instanceof BaseObject)) return new BaseObject(-1, 'msg_autosave_failed');
 		if(!$output->toBool()) return $output;
 
 		$this->setMessage('msg_auto_saved');
@@ -266,6 +266,30 @@ class editorController extends editor
 	}
 
 	/**
+	 * Check the writer and only the columns that need supplementary characters.
+	 * Avoid any extra query for ordinary text.
+	 */
+	private function canStoreDraftText($db, $title, $content)
+	{
+		$check_title = preg_match('/[\xF0-\xF4]/', $title);
+		$check_content = preg_match('/[\xF0-\xF4]/', $content);
+		if(!$check_title && !$check_content) return true;
+
+		$table = $db->addQuotes($db->prefix . 'editor_autosave');
+		$result = $db->_query("SELECT @@character_set_client AS client_cs, @@character_set_connection AS connection_cs,
+			MAX(CASE WHEN COLUMN_NAME = 'title' THEN CHARACTER_SET_NAME END) AS title_cs,
+			MAX(CASE WHEN COLUMN_NAME = 'content' THEN CHARACTER_SET_NAME END) AS content_cs
+			FROM information_schema.COLUMNS
+			WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" . $table . "'");
+		$row = $db->_fetch($result);
+		if(!is_object($row) || $row->client_cs !== 'utf8mb4' || $row->connection_cs !== 'utf8mb4') return false;
+
+		$wide = array('utf8mb4', 'utf16', 'utf16le', 'utf32');
+		return (!$check_title || in_array($row->title_cs, $wide, true))
+			&& (!$check_content || in_array($row->content_cs, $wide, true));
+	}
+
+	/**
 	 * @brief AutoSave
 	 */
 	function doSaveDoc($args)
@@ -296,8 +320,8 @@ class editorController extends editor
 		}
 
 		$existing = DB::getInstance()->executeQuery('editor.getSavedDocument', $args, array('member_srl', 'certify_key', 'document_srl'), 'master');
-		if(!($existing instanceof BaseObject)) return new BaseObject(-1, 'msg_error_occured');
-		if(!$existing->toBool()) return $existing;
+		// Database errors carry the query and the driver's text. Keep them out of the editor.
+		if(!($existing instanceof BaseObject) || !$existing->toBool()) return new BaseObject(-1, 'msg_autosave_failed');
 		if(!isset($existing->data)) return new BaseObject(-1, 'msg_error_occured');
 		$rows = is_array($existing->data) ? $existing->data : array($existing->data);
 		$update = false;
@@ -324,9 +348,16 @@ class editorController extends editor
 			else if(isset($args->ipaddress)) $args->new_certify_key = $key;
 		}
 
+		// In non-strict MySQL a four-byte character can silently replace a good draft with question marks.
+		$db = DB::getInstance();
+		if($db instanceof DBMysql && !$this->canStoreDraftText($db, $args->title, $args->content))
+		{
+			return new BaseObject(-1, 'msg_autosave_failed');
+		}
+
 		// No unique draft key exists. Never retry an unchanged UPDATE as an INSERT.
 		$output = executeQuery($update ? 'editor.updateSavedDoc' : 'editor.insertSavedDoc', $args);
-		if(!($output instanceof BaseObject) || !$output->toBool()) return $output;
+		if(!($output instanceof BaseObject) || !$output->toBool()) return new BaseObject(-1, 'msg_autosave_failed');
 		if($update)
 		{
 			// A concurrent explicit deletion also produces zero changed rows.
@@ -342,7 +373,7 @@ class editorController extends editor
 				|| (string)$saved->data->title !== (string)$args->title
 				|| (string)$saved->data->content !== (string)$args->content)
 			{
-				return new BaseObject(-1, 'msg_error_occured');
+				return new BaseObject(-1, 'msg_autosave_failed');
 			}
 		}
 		if(isset($cookie))
