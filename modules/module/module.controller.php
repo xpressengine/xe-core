@@ -1061,6 +1061,16 @@ class moduleController extends module
 		$mode = $mode === 'P' ? 'P' : 'M';
 
 		$oDB = DB::getInstance();
+		$insert = $mode === 'P' ? 'module.insertModuleSkinVars' : 'module.insertModuleMobileSkinVars';
+		$backup = NULL;
+		if($oDB instanceof DBMysql && !($oDB instanceof DBMysql_innodb) && !($oDB instanceof DBMysqli_innodb))
+		{
+			// MyISAM cannot roll back the initial deletion. Read the raw rows on the writer.
+			$query = $mode === 'P' ? 'module.getModuleSkinVars' : 'module.getModuleMobileSkinVars';
+			$previous = $oDB->executeQuery($query, (object)array('module_srl' => $module_srl), NULL, 'master');
+			if(!$previous->toBool()) return $previous;
+			$backup = is_object($previous->data) ? array($previous->data) : (array)$previous->data;
+		}
 		$oDB->begin();
 
 		$output = $this->_deleteModuleSkinVars($module_srl, $mode);
@@ -1071,7 +1081,11 @@ class moduleController extends module
 		}
 
 		getDestroyXeVars($obj);
-		if(!$obj || !count($obj)) return new BaseObject();
+		if(!$obj || !count((array)$obj))
+		{
+			$oDB->commit();
+			return new BaseObject();
+		}
 
 		$args = new stdClass;
 		$args->module_srl = $module_srl;
@@ -1088,18 +1102,19 @@ class moduleController extends module
 			$args->value = trim($val);
 			if(!$args->name || !$args->value) continue;
 
-			if($mode === 'P')
-			{
-				$output = executeQuery('module.insertModuleSkinVars', $args);
-			}
-			else
-			{
-				$output = executeQuery('module.insertModuleMobileSkinVars', $args);
-			}
+			$output = executeQuery($insert, $args);
 			if(!$output->toBool())
 			{
-				return $output;
 				$oDB->rollback();
+				if($backup !== NULL && $this->_deleteModuleSkinVars($module_srl, $mode)->toBool())
+				{
+					// Best effort only. Keep the original failure even if restoring also fails.
+					foreach($backup as $row)
+					{
+						executeQuery($insert, $row);
+					}
+				}
+				return $output;
 			}
 		}
 
