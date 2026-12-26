@@ -236,6 +236,17 @@ class documentAdminController extends document
 	 */
 	function copyDocumentModule($document_srl_list, $module_srl, $category_srl)
 	{
+		return $this->copyDocuments($document_srl_list, $module_srl, $category_srl, FALSE);
+	}
+
+	// The selection dialog can tell the operator which originals were missing.
+	function copySelectedDocuments($document_srl_list, $module_srl, $category_srl)
+	{
+		return $this->copyDocuments($document_srl_list, $module_srl, $category_srl, TRUE);
+	}
+
+	private function copyDocuments($document_srl_list, $module_srl, $category_srl, $interactive)
+	{
 		if(count($document_srl_list) < 1) return;
 
 		$oDocumentModel = getModel('document');
@@ -244,12 +255,12 @@ class documentAdminController extends document
 		$oFileModel = getModel('file');
 
 		require_once _XE_PATH_ . 'modules/file/file.transfer.php';
-		$output = XEAttachmentTransfer::checkOriginals($document_srl_list);
+		$transfer = new XEAttachmentTransfer();
+		$output = XEAttachmentTransfer::checkOriginals($document_srl_list, FALSE, $interactive ? $transfer : NULL);
 		if(!$output->toBool()) return $output;
 
 		$oDB = &DB::getInstance();
 		$oDB->begin();
-		$transfer = new XEAttachmentTransfer();
 		if(!$oDB->onTransactionEnd(array($transfer, 'finish'))) return new BaseObject(-1, 'msg_invalid_request');
 
 		$triggerObj = new stdClass();
@@ -432,6 +443,7 @@ class documentAdminController extends document
 
 		$output = new BaseObject();
 		$output->add('copied_srls', $copied_srls);
+		if($transfer->getSkippedDocuments()) $output->add('skipped_attachment_documents', $transfer->getSkippedDocuments());
 		return $output;
 	}
 
