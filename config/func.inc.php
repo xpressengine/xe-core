@@ -1652,8 +1652,13 @@ function checkCSRF()
 	}
 	else
 	{
-		$virtualSiteInfo = $oModuleModel->getSiteInfo($siteModuleInfo->site_srl);
-		if(strtolower($virtualSiteInfo->domain) != strtolower(Context::get('vid')) && !strstr(strtolower($virtualSiteInfo->domain), strtolower($referer['host'])))
+		// Accept the host of the request and its parent domains
+		$request_host = '.' . strtolower(parse_url(Context::getRequestUri(), PHP_URL_HOST));
+		$referer_host = '.' . strtolower($referer['host']);
+		$is_same_host = $referer['host'] && substr($request_host, -strlen($referer_host)) === $referer_host;
+		// A site on a host without a dot sends comments to the default URL with vid if SSL is optional
+		$is_site_host = isSiteID($siteModuleInfo->domain) && $referer_host === '.' . strtolower($siteModuleInfo->domain);
+		if(!$is_same_host && !$is_site_host)
 		{
 			return FALSE;
 		}
