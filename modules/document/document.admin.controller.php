@@ -625,6 +625,8 @@ class documentAdminController extends document
 		$oModuleModel = getModel('module');
 		$module_info = $oModuleModel->getModuleInfoByModuleSrl($module_srl);
 		if(!$module_info->module_srl) return new BaseObject(-1,'msg_invalid_request');
+		$grant = $oModuleModel->getGrant($module_info, Context::get('logged_info'));
+		if(!$grant->manager) return new BaseObject(-1,'msg_not_permitted');
 
 		$oDocumentModel = getModel('document');
 		$extra_keys = $oDocumentModel->getExtraKeys($module_srl);

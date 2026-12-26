@@ -1037,6 +1037,7 @@ class documentModel extends document
 		{
 			return new BaseObject(-1, 'msg_invalid_request');
 		}
+		if($category_info->module_srl != $module_srl) return new BaseObject(-1, 'msg_not_permitted');
 
 		$this->add('category_info', $category_info);
 	}

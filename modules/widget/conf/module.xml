@@ -13,6 +13,7 @@
 		<permission action="procWidgetGenerateCodeInPage" target="manager" />
 		<permission action="procWidgetGetColorsetList" target="manager" />
 		<permission action="procWidgetStyleExtraImageUpload" target="manager" />
+		<permission action="dispWidgetAdminAddContent" target="manager" />
 	</permissions>
 	<actions>
 		<action name="dispWidgetInfo" type="view" meta-noindex="true" />

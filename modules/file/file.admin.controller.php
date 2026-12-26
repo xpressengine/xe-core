@@ -126,6 +126,7 @@ class fileAdminController extends file
 		// In order to configure multiple modules at once
 		if(preg_match('/^([0-9,]+)$/',$module_srl)) $module_srl = explode(',',$module_srl);
 		else $module_srl = array($module_srl);
+		if(!getModel('module')->isModuleManager($module_srl)) return new BaseObject(-1, 'msg_not_permitted');
 
 		$download_grant = Context::get('download_grant');
 

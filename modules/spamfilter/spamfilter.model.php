@@ -85,9 +85,10 @@ class spamfilterModel extends spamfilter
 			$word = $word_list[$i]->word;
 			if(preg_match('/'.preg_quote($word,'/').'/is', $text))
 			{
+				$args = new stdClass();
 				$args->word = $word;
-				$output = executeQuery('spamfilter.updateDeniedWordHit', $args);
-				return new BaseObject(-1,sprintf(Context::getLang('msg_alert_denied_word'), $word));
+				executeQuery('spamfilter.updateDeniedWordHit', $args);
+				return new SpamfilterDeniedWord($word);
 			}
 		}
 
@@ -159,6 +160,17 @@ class spamfilterModel extends spamfilter
 		$output = executeQuery('spamfilter.getLogCount', $args);
 		$count = $output->data->count;
 		return $count;
+	}
+}
+
+/**
+ * A user-facing validation result, distinct from database and other trigger errors.
+ */
+class SpamfilterDeniedWord extends BaseObject
+{
+	public function __construct($word)
+	{
+		parent::__construct(-1, sprintf(Context::getLang('msg_alert_denied_word'), $word));
 	}
 }
 /* End of file spamfilter.model.php */

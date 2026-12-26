@@ -1324,6 +1324,7 @@ class commentController extends comment
 		{
 			$module_srl = array($module_srl);
 		}
+		if(!getModel('module')->isModuleManager($module_srl)) return new BaseObject(-1, 'msg_not_permitted');
 
 		$comment_config = new stdClass();
 		$comment_config->comment_count = (int) Context::get('comment_count');
@@ -1407,6 +1408,10 @@ class commentController extends comment
 			{
 				foreach($commentList as $value)
 				{
+					if(!$value->isGranted())
+					{
+						return new BaseObject(-1, 'msg_not_permitted');
+					}
 					$value->content = strip_tags($value->content);
 				}
 			}
