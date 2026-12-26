@@ -21,6 +21,7 @@
 		<permission action="procDocumentInsertModuleConfig" target="manager" />
 		<permission action="procDocumentAdminInsertExtraVar" target="manager" />
 		<permission action="procDocumentAdminDeleteExtraVar" target="manager" />
+		<permission action="procDocumentAdminMoveExtraVar" target="manager" />
 	</permissions>
 	<actions>
 		<action name="dispDocumentPrint" type="view" meta-noindex="true" />

@@ -1,0 +1,8 @@
+<query id="deleteStaleCategories" action="delete">
+    <tables>
+        <table name="ai_remote_categories" />
+    </tables>
+    <conditions>
+        <condition operation="in" column="category_srl" var="category_srls" filter="number" notnull="notnull" />
+    </conditions>
+</query>

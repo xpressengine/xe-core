@@ -1,0 +1,18 @@
+<query id="updateSavedDoc" action="update">
+    <tables>
+        <table name="editor_autosave" />
+    </tables>
+    <columns>
+        <column name="document_srl" var="document_srl" default="0" />
+        <column name="title" var="title" />
+        <column name="content" var="content" />
+        <column name="certify_key" var="new_certify_key" />
+        <column name="regdate" var="regdate" default="curdate()" />
+    </columns>
+    <conditions>
+        <condition operation="equal" column="module_srl" var="module_srl" notnull="notnull" />
+        <condition operation="equal" column="member_srl" var="member_srl" pipe="and" />
+        <condition operation="equal" column="ipaddress" var="ipaddress" pipe="and" />
+        <condition operation="equal" column="certify_key" var="certify_key" pipe="and" />
+    </conditions>
+</query>

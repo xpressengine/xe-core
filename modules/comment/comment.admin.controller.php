@@ -27,21 +27,70 @@ class commentAdminController extends comment
 	 */
 	function procCommentAdminChangePublishedStatusChecked()
 	{
-		// Error display if none is selected
-		$cart = Context::get('cart');
-		if(!is_array($cart))
-		{
-			$comment_srl_list = explode('|@|', $cart);
-		}
-		else
-		{
-			$comment_srl_list = $cart;
-		}
-
-		$this->procCommentAdminChangeStatus();
+		$output = $this->procCommentAdminChangeStatus();
+		if($output && !$output->toBool()) return $output;
 
 		$returnUrl = Context::get('success_return_url') ? Context::get('success_return_url') : getNotEncodedUrl('', 'module', 'admin', 'act', 'dispCommentAdminList', 'search_keyword', '');
 		$this->setRedirectUrl($returnUrl);
+	}
+
+	/**
+	 * Lock documents in order and recount before committing. The caller sends notifications afterwards.
+	 *
+	 * @param int[]|string[] $comment_srl_list Selected comment IDs.
+	 * @param int|string $will_publish Publication status (1 or 0).
+	 * @return BaseObject
+	 */
+	private function updatePublishedComments($comment_srl_list, $will_publish)
+	{
+		$oDB = DB::getInstance();
+		$args = new stdClass();
+		$args->comment_srls = implode(',', $comment_srl_list);
+		$output = $oDB->executeQuery('comment.getComments', $args, array('comment_srl', 'document_srl'), 'master');
+		if(!$output->toBool()) return $output;
+		$comments = is_object($output->data) ? array($output->data) : $output->data;
+		if(!$comments || count($comments) !== count(array_unique($comment_srl_list)))
+		{
+			return new BaseObject(-1, 'msg_invalid_request');
+		}
+		$documents = array();
+		foreach($comments as $comment) $documents[$comment->document_srl] = NULL;
+		ksort($documents, SORT_NUMERIC);
+
+		$current_read = $this->beginCommentWrite($oDB);
+		foreach($documents as $document_srl => $document)
+		{
+			// Comments remain available for moderation while their document is in trash.
+			$lock = $this->lockCommentDocument($document_srl, TRUE);
+			if(!$lock->toBool())
+			{
+				$oDB->rollback();
+				return $lock;
+			}
+			$documents[$document_srl] = $lock->data;
+		}
+
+		$args = new stdClass();
+		$args->status = $will_publish;
+		$args->comment_srls_list = $comment_srl_list;
+		$output = executeQuery('comment.updatePublishedStatus', $args);
+		if(!$output->toBool())
+		{
+			$oDB->rollback();
+			return $output;
+		}
+		foreach($documents as $document)
+		{
+			if(!$document) continue;
+			$output = $this->refreshCommentCount($document, NULL, FALSE, $current_read);
+			if(!$output->toBool())
+			{
+				$oDB->rollback();
+				return $output;
+			}
+		}
+		$oDB->commit();
+		return $output;
 	}
 
 	/**
@@ -67,20 +116,14 @@ class commentAdminController extends comment
 			$comment_srl_list = $cart;
 		}
 
-		$args = new stdClass();
-		$args->status = $will_publish;
-		$args->comment_srls_list = $comment_srl_list;
-		$output = executeQuery('comment.updatePublishedStatus', $args);
+		$output = $this->updatePublishedComments($comment_srl_list, $will_publish);
 		if(!$output->toBool())
 		{
 			return $output;
 		}
 		else
 		{
-			//update comment count for document
 			$updated_documents_arr = array();
-			// create the controller object of the document
-			$oDocumentController = getController('document');
 			// create the model object of the document
 			$oDocumentModel = getModel('document');
 			// create the comment model object
@@ -102,12 +145,8 @@ class commentAdminController extends comment
 				if(!in_array($document_srl, $updated_documents_arr))
 				{
 					$updated_documents_arr[] = $document_srl;
-					// update the number of comments
-					$comment_count = $oCommentModel->getCommentCount($document_srl);
-					// update comment count of the article posting
-					$output = $oDocumentController->updateCommentCount($document_srl, $comment_count, NULL, FALSE);
-
 					$oDocument = $oDocumentModel->getDocument($document_srl);
+					if(!$oDocument->isExists()) continue;
 					$author_email = $oDocument->variables['email_address'];
 
 					$oModuleModel = getModel("module");
@@ -213,6 +252,17 @@ class commentAdminController extends comment
 			return $this->stop('msg_cart_is_null');
 		}
 
+		// check and process the same IDs
+		$comment_srl_list = array_map('intval', $comment_srl_list);
+		$oCommentModel = getModel('comment');
+		foreach($comment_srl_list as $comment_srl)
+		{
+			if($comment_srl && !$oCommentModel->getComment($comment_srl)->isManager())
+			{
+				return $this->stop('msg_not_permitted');
+			}
+		}
+
 		$oCommentController = getController('comment');
 		// begin transaction
 		$oDB = DB::getInstance();
@@ -293,7 +343,7 @@ class commentAdminController extends comment
 		for($i = 0; $i < $comment_count; $i++)
 		{
 			$comment_srl = $comment_srl_list[$i];
-			$oComment = $oCommentModel->getComment($comment_srl, TRUE);
+			$oComment = $oCommentModel->getComment($comment_srl);
 
 			if(!$oComment->get('member_srl') || $oComment->get('member_srl') == $sender_member_srl)
 			{
@@ -350,12 +400,12 @@ class commentAdminController extends comment
 		$oDB = DB::getInstance();
 		$oDB->begin();
 
-		$comment_srl = Context::get('comment_srl');
+		$comment_srl = (int) Context::get('comment_srl');
 		$oCommentModel = getModel('comment');
 		$oCommentController = getController('comment');
 		$oComment = $oCommentModel->getComment($comment_srl, false);
 
-		if(!$oComment->isGranted()) return $this->stop('msg_not_permitted');
+		if(!$oComment->isManager()) return $this->stop('msg_not_permitted');
 
 		$message_content = "";
 		$this->_moveCommentToTrash(array($comment_srl), $oCommentController, $oDB, $message_content);
@@ -469,7 +519,8 @@ class commentAdminController extends comment
 		$obj->homepage = $originObject->homepage;
 		$obj->is_secret = $originObject->is_secret;
 		$obj->notify_message = $originObject->notify_message;
-		$obj->module_srl = $originObject->module_srl;
+		// the document may have moved while the comment was in trash
+		$obj->module_srl = getModel('document')->getDocument($originObject->document_srl)->get('module_srl');
 
 		$oCommentController = getController('comment');
 		$output = $oCommentController->insertComment($obj, true);

@@ -36,16 +36,16 @@
 		<value xml:lang="vi"><![CDATA[Người tham gia]]></value>
 	</item>
 	<item name="poll_checkcount">
-		<value xml:lang="ko"><![CDATA[필수 항목 수]]></value>
-		<value xml:lang="en"><![CDATA[Number of required items]]></value>
-		<value xml:lang="jp"><![CDATA[必須選択項目数]]></value>
-		<value xml:lang="zh-CN"><![CDATA[必选项目数]]></value>
-		<value xml:lang="zh-TW"><![CDATA[必選項目數]]></value>
-		<value xml:lang="fr"><![CDATA[Nombre obligé à choisir]]></value>
-		<value xml:lang="ru"><![CDATA[Число полей выбора]]></value>
-		<value xml:lang="es"><![CDATA[Número de artículos requeridos.]]></value>
-		<value xml:lang="tr"><![CDATA[Gerekli ögelerin sayısı]]></value>
-		<value xml:lang="vi"><![CDATA[Số mục yêu cầu]]></value>
+		<value xml:lang="ko"><![CDATA[최대 선택 수]]></value>
+		<value xml:lang="en"><![CDATA[Maximum selections]]></value>
+		<value xml:lang="jp"><![CDATA[最大選択数]]></value>
+		<value xml:lang="zh-CN"><![CDATA[最多可选项数]]></value>
+		<value xml:lang="zh-TW"><![CDATA[最多可選項數]]></value>
+		<value xml:lang="fr"><![CDATA[Nombre maximal de choix]]></value>
+		<value xml:lang="ru"><![CDATA[Максимум вариантов]]></value>
+		<value xml:lang="es"><![CDATA[Máximo de opciones]]></value>
+		<value xml:lang="tr"><![CDATA[En fazla seçim sayısı]]></value>
+		<value xml:lang="vi"><![CDATA[Số lựa chọn tối đa]]></value>
 	</item>
 	<item name="cmd_poll_list">
 		<value xml:lang="ko"><![CDATA[설문조사 목록 보기]]></value>
@@ -147,16 +147,16 @@
 		<value xml:lang="jp"><![CDATA[%s個のアンケートを削除しますか？]]></value>
 	</item>
 	<item name="msg_check_poll_item">
-		<value xml:lang="ko"><![CDATA[설문에 응할 항목을 선택하여 주세요. (설문조사 마다 필수 선택항목이 다를 수 있습니다.)]]></value>
-		<value xml:lang="en"><![CDATA[Please select a poll item to poll.\n(Required poll item(s) may be different in each poll.)]]></value>
-		<value xml:lang="jp"><![CDATA[アンケート調査の項目を選択してください（アンケート調査ごと必須の選択項目が異なる場合があります）。]]></value>
-		<value xml:lang="zh-CN"><![CDATA[请选择问卷回应的项目。 (每个问卷调查有不同的必选项目)]]></value>
-		<value xml:lang="zh-TW"><![CDATA[請選擇問卷回應的項目。 (每個問卷調查有不同的必選項目)]]></value>
-		<value xml:lang="fr"><![CDATA[Choisissez un des item.\n(Nombre obligé à choisir peut être différent par chaque Enquête.)]]></value>
-		<value xml:lang="ru"><![CDATA[Пожалуйста, выберите ответ, чтобы проголосовать.\n(Требуемые объекты могут различаться для каждого из опросов.)]]></value>
-		<value xml:lang="es"><![CDATA[Por favor selecciona un artículo de la encuesta.\n(Artículos requeridos pueden ser diferentes in cada encuesta.)]]></value>
-		<value xml:lang="tr"><![CDATA[Lütfen oylama yapmak için oylama parçası seçiniz.\n(Gerekli oylama parçaları her oylamada farklılık gösterebilir.)]]></value>
-		<value xml:lang="vi"><![CDATA[Xin hãy chọn những mục để tạo thăm dò.\n(Yêu cầu những mục để tạo thăm dò phải là những mục chưa được tạo.)]]></value>
+		<value xml:lang="ko"><![CDATA[각 문항에서 한 개 이상, 최대 선택 수 이내로 선택해 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[Select at least one option for each question without exceeding its limit.]]></value>
+		<value xml:lang="jp"><![CDATA[各質問で上限を超えないように、1つ以上の項目を選択してください。]]></value>
+		<value xml:lang="zh-CN"><![CDATA[每道题请至少选择一项，且不要超过可选上限。]]></value>
+		<value xml:lang="zh-TW"><![CDATA[每題請至少選擇一項，且不要超過可選上限。]]></value>
+		<value xml:lang="fr"><![CDATA[Pour chaque question, sélectionnez au moins une réponse sans dépasser la limite.]]></value>
+		<value xml:lang="ru"><![CDATA[Выберите хотя бы один вариант для каждого вопроса, не превышая лимит.]]></value>
+		<value xml:lang="es"><![CDATA[Selecciona al menos una opción por pregunta sin superar el límite.]]></value>
+		<value xml:lang="tr"><![CDATA[Her soru için sınırı aşmadan en az bir seçenek seçin.]]></value>
+		<value xml:lang="vi"><![CDATA[Chọn ít nhất một phương án cho mỗi câu hỏi và không vượt quá giới hạn.]]></value>
 	</item>
 	<item name="msg_poll_not_exists">
 		<value xml:lang="ko"><![CDATA[선택한 설문이 존재하지 않습니다.]]></value>

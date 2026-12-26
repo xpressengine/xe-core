@@ -26,16 +26,23 @@ class fileAdminController extends file
 		$args = new stdClass();
 		$args->module_srl = $module_srl;
 		$columnList = array('file_srl', 'uploaded_filename');
-		$output = executeQueryArray('file.getModuleFiles',$args, $columnList);
-		if(!$output) return $output;
-		$files = $output->data;
+		// A delayed replica can still list files of posts that have moved away.
+		$output = DB::getInstance()->executeQuery('file.getModuleFiles', $args, $columnList, 'master');
+		if(!$output->toBool()) return $output;
+		$files = is_object($output->data) ? array($output->data) : $output->data;
 		// Remove from the DB
 		$args->module_srl = $module_srl;
 		$output = executeQuery('file.deleteModuleFiles', $args);
 		if(!$output->toBool()) return $output;
 		// Remove the file
-		FileHandler::removeDir( sprintf("./files/attach/images/%s/", $module_srl) ) ;
-		FileHandler::removeDir( sprintf("./files/attach/binaries/%s/", $module_srl) );
+		foreach(array('images', 'binaries') as $type)
+		{
+			// Posts that moved away without their originals still refer to this directory.
+			$args = new stdClass();
+			$args->path = sprintf('./files/attach/%s/%s/', $type, $module_srl);
+			$moved = DB::getInstance()->executeQuery('file.getFilesCount', $args, NULL, 'master');
+			if($moved->toBool() && !$moved->data->count) FileHandler::removeDir($args->path);
+		}
 		// Remove the file list obtained from the DB
 		$path = array();
 		$cnt = count($files);
@@ -119,6 +126,7 @@ class fileAdminController extends file
 		// In order to configure multiple modules at once
 		if(preg_match('/^([0-9,]+)$/',$module_srl)) $module_srl = explode(',',$module_srl);
 		else $module_srl = array($module_srl);
+		if(!getModel('module')->isModuleManager($module_srl)) return new BaseObject(-1, 'msg_not_permitted');
 
 		$download_grant = Context::get('download_grant');
 

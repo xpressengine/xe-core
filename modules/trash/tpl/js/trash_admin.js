@@ -32,8 +32,13 @@ function completeRestore(ret_obj)
 	if(error == '0') window.location.reload();
 }
 
+var trashListRequest = 0;
 function getTrashList()
 {
+	var request = ++trashListRequest;
+	jQuery('#trashManageListTable>tbody').empty();
+	jQuery('#selectedTrashCount').text(0);
+	jQuery('#fo_list :submit').prop('disabled', true);
 	var trashListTable = jQuery('#trashListTable');
 	var cartList = [];
 	trashListTable.find(':checkbox[name=cart]').each(function(){
@@ -44,7 +49,9 @@ function getTrashList()
     var response_tags = ['error','message', 'trash_list'];
 	params["trash_srls"] = cartList.join(",");
 
-    exec_xml('trash','procTrashAdminGetList',params, completeGetTrashList, response_tags);
+    exec_xml('trash','procTrashAdminGetList',params, function(result, tags){
+		if(request === trashListRequest) completeGetTrashList(result, tags);
+	}, response_tags);
 }
 
 function completeGetTrashList(ret_obj, response_tags)
@@ -75,6 +82,7 @@ function completeGetTrashList(ret_obj, response_tags)
 								'<td class="nowr">'+ objTrash.ipaddress +'</td>' +
 							'</tr>';
 		}
+		jQuery('#fo_list :submit').prop('disabled', false);
 		jQuery('#selectedTrashCount').html(trash_list.length);
 	}
 	jQuery('#trashManageListTable>tbody').html(htmlListBuffer);

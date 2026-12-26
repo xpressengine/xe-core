@@ -1724,18 +1724,17 @@ class PHPMailer {
 
     switch (strtolower($position)) {
       case 'phrase':
-		$encoded = preg_replace_callback('/([^A-Za-z0-9!*+\/ -])/', function($n) { return '='.sprintf('%02X', ord('\\1')); }, $encoded);
+        $pattern = '/[^A-Za-z0-9!*+\/ -]/';
         break;
       case 'comment':
-		$encoded = preg_replace_callback('/([\(\)\"])/', function($n) { return '='.sprintf('%02X', ord('\\1')); }, $encoded);
-      case 'text':
-      default:
-        // Replace every high ascii, control =, ? and _ characters
-        //TODO using /e (equivalent to eval()) is probably not a good idea
-        $encoded = preg_replace('/([\000-\011\013\014\016-\037\075\077\137\177-\377])/e',
-              "'='.sprintf('%02X', ord('\\1'))", $encoded);
+        $pattern = '/[()"\000-\011\013\014\016-\037\075\077\137\177-\377]/';
         break;
+      default:
+        $pattern = '/[\000-\011\013\014\016-\037\075\077\137\177-\377]/';
     }
+    $encoded = preg_replace_callback($pattern, function($match) {
+      return sprintf('=%02X', ord($match[0]));
+    }, $encoded);
 
     // Replace every spaces to _ (more readable than =20)
     $encoded = str_replace(' ', '_', $encoded);

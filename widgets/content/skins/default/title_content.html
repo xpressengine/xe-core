@@ -54,6 +54,8 @@
 <!--@else-->
     <table class="widgetTableA" border="1" cellspacing="0">
         <tbody>
+	{@$_show_content = in_array('content', (array)$widget_info->option_view_arr, true)}
+	{@$_rows_per_page = $widget_info->list_count * ($_show_content ? 2 : 1)}
     {@$_idx=0}
     <!--@foreach($widget_info->content_items as $key => $item)-->
         <tr<!--@if($_idx >= $widget_info->list_count)--> style="display:none"<!--@end-->>
@@ -90,8 +92,8 @@
 		<!--@end-->
     <!--@end-->
         </tr>
-	<!--@if($v=='content')-->
-		<tr>
+	<!--@if($_show_content)-->
+		<tr<!--@if($_idx >= $widget_info->list_count)--> style="display:none"<!--@end-->>
 			<td colspan="3" class="summary"><a href="{$item->getLink()}" target="_blank"|cond="$widget_info->new_window">{$item->getContent()|noescape}</a></td>
 		</tr>
 	<!--@end-->
@@ -101,8 +103,8 @@
     </table>
     <!--@if($widget_info->page_count > 1 && $widget_info->list_count<$_idx)-->
     <ul class="widgetNavigator">
-        <li><button type="button" class="prev" title="{$lang->cmd_prev}" onclick="content_widget_prev(jQuery(this).parents('ul.widgetNavigator').prev('table.widgetTableA'),{$widget_info->list_count})"><span>{$lang->cmd_prev}</span></button></li>
-        <li><button type="button" class="next" title="{$lang->cmd_next}" onclick="content_widget_next(jQuery(this).parents('ul.widgetNavigator').prev('table.widgetTableA'),{$widget_info->list_count})"><span>{$lang->cmd_next}</span></button></li>
+		<li><button type="button" class="prev" title="{$lang->cmd_prev}" onclick="content_widget_prev(jQuery(this).parents('ul.widgetNavigator').prev('table.widgetTableA'),{$_rows_per_page})"><span>{$lang->cmd_prev}</span></button></li>
+		<li><button type="button" class="next" title="{$lang->cmd_next}" onclick="content_widget_next(jQuery(this).parents('ul.widgetNavigator').prev('table.widgetTableA'),{$_rows_per_page})"><span>{$lang->cmd_next}</span></button></li>
     </ul>
     <!--@end-->
 <!--@end-->

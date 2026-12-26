@@ -329,6 +329,10 @@
 		<value xml:lang="tr"><![CDATA[Taşınamıyor]]></value>
 		<value xml:lang="vi"><![CDATA[Không thể di chuyển]]></value>
 	</item>
+	<item name="msg_copy_attachment_unreadable">
+		<value xml:lang="ko"><![CDATA[첨부 파일의 원본이 서버에 없거나 읽을 수 없는 글이 있어 복사하지 않았습니다. 글 번호: %s]]></value>
+		<value xml:lang="en"><![CDATA[Nothing was copied because some attached files are missing or unreadable on the server. Document number: %s]]></value>
+	</item>
 	<item name="msg_is_secret">
 		<value xml:lang="ko"><![CDATA[비밀글입니다.]]></value>
 		<value xml:lang="en"><![CDATA[This is a secret article.]]></value>

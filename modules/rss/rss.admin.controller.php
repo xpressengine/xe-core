@@ -7,6 +7,9 @@
  */
 class rssAdminController extends rss
 {
+	/** @var array|null Form settings and writer snapshot for the duration of setFeedConfig(). */
+	private $pendingFeed;
+
 	/**
 	 * Initialization
 	 *
@@ -19,92 +22,38 @@ class rssAdminController extends rss
 	/**
 	 * All RSS feeds configurations
 	 *
-	 * @return void
+	 * @return void|BaseObject
 	 */
 	function procRssAdminInsertConfig()
 	{
-		$oModuleModel = getModel('module');
-		$total_config = $oModuleModel->getModuleConfig('rss');
-
-		$config_vars = Context::getRequestVars();
-		$config_vars->feed_document_count = (int)$config_vars->feed_document_count;
-
-		if(!$config_vars->use_total_feed) $alt_message = 'msg_invalid_request';
-		if(!in_array($config_vars->use_total_feed, array('Y','N'))) $config_vars->open_rss = 'Y';
-
-		if($config_vars->image || $config_vars->del_image)
+		$config = Context::getRequestVars();
+		$config->feed_document_count = (int)$config->feed_document_count;
+		if(empty($config->use_total_feed) || !in_array($config->use_total_feed, array('Y', 'N')))
 		{
-			$image_obj = $config_vars->image;
-			$config_vars->image = $total_config->image;
-			// Get a variable for the delete request
-			if($config_vars->del_image == 'Y' || $image_obj)
-			{
-				FileHandler::removeFile($config_vars->image);
-				$config_vars->image = '';
-				$total_config->image = '';
-			}
-			// Ignore if the file is not the one which has been successfully uploaded
-			if($image_obj['tmp_name'] && is_uploaded_file($image_obj['tmp_name']) && checkUploadedFile($image_obj['tmp_name']))
-			{
-				// Ignore if the file is not an image
-				$image_obj['name'] = Context::convertEncodingStr($image_obj['name']);
-
-				if(!preg_match("/\.(jpg|jpeg|gif|png)$/i", $image_obj['name'])) $alt_message = 'msg_rss_invalid_image_format';
-				else
-				{
-					// Upload the file to a path
-					$path = './files/attach/images/rss/';
-					// Create a directory
-					if(!FileHandler::makeDir($path)) $alt_message = 'msg_error_occured';
-					else
-					{
-						$filename = $path.$image_obj['name'];
-
-						// Move the file
-						if(!move_uploaded_file($image_obj['tmp_name'], $filename)) $alt_message = 'msg_error_occured';
-						else
-						{
-							$config_vars->image = $filename;
-						}
-					}
-				}
-			}
+			return new BaseObject(-1, 'msg_invalid_request');
 		}
-		if(!$config_vars->image && $config_vars->del_image != 'Y') $config_vars->image = $total_config->image;
 
-		$output = $this->setFeedConfig($config_vars);
+		if(Context::getInstance()->isUploadRejected('image'))
+		{
+			Context::loadLang(_XE_PATH_ . 'modules/file/lang');
+			return new BaseObject(-1, 'msg_file_upload_error');
+		}
 
-		if(!$alt_message) $alt_message = 'success_updated';
+		$output = $this->saveFeedForm($config);
+		if(!$output->toBool()) return $output;
 
-		$alt_message = Context::getLang($alt_message);
-		$this->setMessage($alt_message, 'info');
-
-		//$this->setLayoutPath('./common/tpl');
-		//$this->setLayoutFile('default_layout.html');
-		//$this->setTemplatePath($this->module_path.'tpl');
-		//$this->setTemplateFile("top_refresh.html");
-
+		$this->setMessage('success_updated', 'info');
 		$returnUrl = Context::get('success_return_url') ? Context::get('success_return_url') : getNotEncodedUrl('', 'module', 'admin', 'act', 'dispRssAdminIndex');
 		$this->setRedirectUrl($returnUrl);
 	}
 
 	public function procRssAdminDeleteFeedImage()
 	{
-		$delImage = Context::get('del_image');
+		if(Context::get('del_image') != 'Y') return new BaseObject(-1, 'fail_to_delete');
 
-		$oModuleModel = getModel('module');
-		$originConfig = $oModuleModel->getModuleConfig('rss');
-
-		// Get a variable for the delete request
-		if($delImage == 'Y')
-		{
-			FileHandler::removeFile($originConfig->image);
-
-			$originConfig->image = '';
-			$output = $this->setFeedConfig($originConfig);
-			return new BaseObject(0, 'success_updated');
-		}
-		return new BaseObject(-1, 'fail_to_delete');
+		$output = $this->saveFeedForm(null);
+		if(!$output->toBool()) return $output;
+		return new BaseObject(0, 'success_updated');
 	}
 
 	/**
@@ -132,6 +81,8 @@ class rssAdminController extends rss
 
 		if(is_array($openRssList))
 		{
+			if(!getModel('module')->isModuleManager(array_keys($openRssList))) return new BaseObject(-1, 'msg_not_permitted');
+
 			foreach($openRssList AS $module_srl=>$open_rss)
 			{
 				if(!$module_srl || !$open_rss)
@@ -153,16 +104,154 @@ class rssAdminController extends rss
 	}
 
 	/**
-	 * A funciton to configure all Feeds of the RSS module
-	 *
-	 * @param BaseObject $config RSS all feeds config list
+	 * @return BaseObject Query result from the primary, bypassing the configuration cache.
+	 */
+	private function readFeedConfig()
+	{
+		$db = DB::getInstance();
+		$args = new stdClass();
+		$args->module = 'rss';
+		$args->site_srl = 0;
+		return $db->executeQuery('module.getModuleConfig', $args, null, 'master');
+	}
+
+	/**
+	 * @param object|null $config Submitted settings, or null to remove only the feed image.
 	 * @return BaseObject
+	 */
+	private function saveFeedForm($config)
+	{
+		$current = $this->readFeedConfig();
+		if(!$current->toBool()) return $current;
+
+		$exists = isset($current->data->config);
+		$old = $exists ? unserialize($current->data->config) : new stdClass();
+		$old_image = isset($old->image) ? $old->image : '';
+		$path = './files/attach/images/rss/';
+		$staged = '';
+		if($config === null)
+		{
+			if(!$old_image) return new BaseObject();
+			$config = $old;
+			$config->image = '';
+		}
+		else
+		{
+			$file = isset($config->image) ? $config->image : null;
+			// Only the dedicated image delete action can clear the reference.
+			unset($config->del_image);
+			$config->image = $old_image;
+			if($file && (!isset($file['error']) || $file['error'] != UPLOAD_ERR_NO_FILE))
+			{
+				if(empty($file['tmp_name']) || !empty($file['error']) || !is_uploaded_file($file['tmp_name'])
+					|| !checkUploadedFile($file['tmp_name'], $file['name']) || !preg_match('/\.(jpg|jpeg|gif|png)$/i', $file['name'], $ext))
+				{
+					return new BaseObject(-1, 'msg_rss_invalid_image_format');
+				}
+				$staged = $path . uniqid('feed_', true) . '.' . strtolower($ext[1]);
+				$config->image = $staged;
+			}
+		}
+
+		if($staged)
+		{
+			if(!FileHandler::makeDir($path)) return new BaseObject(-1, 'msg_error_occured');
+			$reservation = @fopen($staged, 'x');
+			if(!$reservation) return new BaseObject(-1, 'msg_error_occured');
+			fclose($reservation);
+			if(!move_uploaded_file($file['tmp_name'], $staged))
+			{
+				FileHandler::removeFile($staged);
+				return new BaseObject(-1, 'msg_error_occured');
+			}
+		}
+
+		$previous = $this->pendingFeed;
+		$this->pendingFeed = array($config, $current);
+		try
+		{
+			$output = $this->setFeedConfig($config);
+		}
+		catch(Exception $e)
+		{
+			$this->pendingFeed = $previous;
+			throw $e;
+		}
+		catch(Throwable $e)
+		{
+			$this->pendingFeed = $previous;
+			throw $e;
+		}
+		$this->pendingFeed = $previous;
+
+		if(!($output instanceof BaseObject)) return new BaseObject(-1, 'msg_error_occured');
+		if(!$staged && $old_image === $config->image) return $output;
+
+		// Only remove a file after the writer confirms which image is referenced.
+		$saved = $this->readFeedConfig();
+		if(!$saved->toBool()) return $saved;
+		$db = DB::getInstance();
+		$stored = isset($saved->data->config) ? unserialize($saved->data->config) : null;
+		if(!$output->toBool())
+		{
+			if($staged && !$db->transaction_started && (!isset($saved->data->config)
+				|| (is_object($stored) && (!isset($stored->image) || $stored->image !== $staged))))
+			{
+				FileHandler::removeFile($staged);
+			}
+			return $output;
+		}
+		if(!isset($stored->image) || $stored->image !== $config->image)
+		{
+			return new BaseObject(-1, 'msg_error_occured');
+		}
+		if(!$db->transaction_started && $old_image && $old_image !== $stored->image
+			&& dirname($old_image) . '/' === $path)
+		{
+			FileHandler::removeFile($old_image);
+		}
+		return $output;
+	}
+
+	/**
+	 * Save the global feed settings without deleting the previous row first.
+	 *
+	 * @param object $config Global feed settings.
+	 * @return BaseObject An error if the stored settings cannot be verified.
 	 */
 	function setFeedConfig($config)
 	{
-		$oModuleController = getController('module');
-		$oModuleController->insertModuleConfig('rss',$config);
-		return new BaseObject();
+		$current = $this->pendingFeed && $this->pendingFeed[0] === $config
+			? $this->pendingFeed[1] : $this->readFeedConfig();
+		if(!$current->toBool()) return $current;
+
+		$db = DB::getInstance();
+		$args = new stdClass();
+		$args->module = 'rss';
+		$args->site_srl = 0;
+		$args->config = serialize($config);
+		// Non-strict MySQL can silently truncate a TEXT column.
+		if($db instanceof DBMysql && strlen($args->config) > 65535)
+		{
+			return new BaseObject(-1, 'msg_error_occured');
+		}
+		$exists = isset($current->data->config);
+		if($exists) $args->previous = $current->data->config;
+		$output = executeQuery($exists ? 'rss.updateFeedConfig' : 'module.insertModuleConfig', $args);
+		if(!$output->toBool()) return $output;
+
+		unset($GLOBALS['__ModuleConfig__'][0]['rss']);
+		$cache = CacheHandler::getInstance('object', null, true);
+		if($cache->isSupport()) $cache->invalidateGroupKey('site_and_module');
+
+		// The form checks the saved image after the extension returns.
+		$saved = $this->readFeedConfig();
+		if(!$saved->toBool()) return $saved;
+		if(!isset($saved->data->config) || $saved->data->config !== $args->config)
+		{
+			return new BaseObject(-1, 'msg_error_occured');
+		}
+		return $output;
 	}
 
 	/**

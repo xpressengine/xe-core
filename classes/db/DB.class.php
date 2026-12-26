@@ -133,6 +133,52 @@ class DB
 	 * @var unknown
 	 */
 	private $transactionNestedLevel = 0;
+	private $transactionEndCallbacks = array();
+
+	/**
+	 * @return int Transaction nesting depth, or zero outside a transaction.
+	 */
+	function getTransactionLevel()
+	{
+		return $this->transactionNestedLevel;
+	}
+
+	/**
+	 * A nested commit defers callbacks to its parent. Rollback runs them in reverse order.
+	 *
+	 * @param callable $callback Receives TRUE on commit or FALSE on rollback.
+	 * @return bool FALSE if no transaction is open or the callback is invalid.
+	 */
+	function onTransactionEnd($callback)
+	{
+		if(!$this->transactionNestedLevel || !is_callable($callback)) return FALSE;
+		$this->transactionEndCallbacks[$this->transactionNestedLevel][] = $callback;
+		return TRUE;
+	}
+
+	/**
+	 * @param bool $committed Whether this level committed.
+	 * @return void
+	 */
+	private function endTransactionLevel($committed)
+	{
+		$level = $this->transactionNestedLevel--;
+		$this->transaction_started = $this->transactionNestedLevel > 0;
+		if(empty($this->transactionEndCallbacks[$level])) return;
+
+		$callbacks = $this->transactionEndCallbacks[$level];
+		unset($this->transactionEndCallbacks[$level]);
+		if($committed && $this->transaction_started)
+		{
+			// A later rollback of the parent must undo these changes too.
+			foreach($callbacks as $callback) $this->transactionEndCallbacks[$level - 1][] = $callback;
+			return;
+		}
+
+		// Undo dependent operations in reverse order, e.g. two moves of one file.
+		if(!$committed) $callbacks = array_reverse($callbacks);
+		foreach($callbacks as $callback) call_user_func($callback, $committed);
+	}
 
 	/**
 	 * returns instance of certain db type
@@ -606,6 +652,9 @@ class DB
 	{
 		global $lang;
 		
+		// A locking read must use the same connection as the transaction.
+		$for_update = ($type === 'master_for_update');
+		if($for_update) $type = 'master';
 		if(!in_array($type, array('master','slave'))) $type = 'slave';
 
 		if(!file_exists($cache_file))
@@ -642,6 +691,10 @@ class DB
 				$output = $this->_executeDeleteAct($output);
 				break;
 			case 'select' :
+				if($for_update && $this->transaction_started)
+				{
+					$output->add('for_update', TRUE);
+				}
 				$arg_columns = is_array($arg_columns) ? $arg_columns : array();
 				$output->setColumnList($arg_columns);
 				$connection = $this->_getConnection($type);
@@ -1130,12 +1183,7 @@ class DB
 		}
 		if($this->_rollback($this->transactionNestedLevel))
 		{
-			$this->transactionNestedLevel--;
-
-			if(!$this->transactionNestedLevel)
-			{
-				$this->transaction_started = FALSE;
-			}
+			$this->endTransactionLevel(FALSE);
 		}
 	}
 
@@ -1156,19 +1204,9 @@ class DB
 	 */
 	function commit($force = FALSE)
 	{
-		if(!$force && (!$this->isConnected() || !$this->transaction_started))
-		{
-			return;
-		}
-		if($this->transactionNestedLevel == 1 && $this->_commit())
-		{
-			$this->transaction_started = FALSE;
-			$this->transactionNestedLevel = 0;
-		}
-		else
-		{
-			$this->transactionNestedLevel--;
-		}
+		if(!$this->transactionNestedLevel || (!$force && !$this->isConnected())) return;
+		if($this->transactionNestedLevel == 1 && !$this->_commit()) return;
+		$this->endTransactionLevel(TRUE);
 	}
 
 	/**

@@ -13,6 +13,81 @@ require_once(_XE_PATH_ . 'modules/comment/comment.item.php');
  */
 class comment extends ModuleObject
 {
+	protected static $comment_count_read;
+
+	/**
+	 * Top-level writers lock the parent before their first consistent read.
+	 *
+	 * @param DB $oDB
+	 * @return bool TRUE if the caller already had a transaction and may have an older read snapshot.
+	 */
+	protected function beginCommentWrite($oDB)
+	{
+		$has_outer_transaction = $oDB->transaction_started;
+		$oDB->begin();
+		return $has_outer_transaction;
+	}
+
+	/**
+	 * Lock the parent before changing any comment or approval row.
+	 *
+	 * @param int|string $document_srl
+	 * @param bool $allow_missing Allow removal of orphaned comments while the document is in the trash.
+	 * @return BaseObject The document row may be absent on success when $allow_missing is TRUE.
+	 */
+	protected function lockCommentDocument($document_srl, $allow_missing = FALSE)
+	{
+		if(!(int)$document_srl) return new BaseObject(-1, 'msg_invalid_document');
+		$args = (object) array('document_srl' => (int)$document_srl);
+		$result = DB::getInstance()->executeQuery('document.getDocument', $args, array('document_srl', 'module_srl'), 'master_for_update');
+		if($result->toBool() && !$allow_missing && !$result->data)
+		{
+			return new BaseObject(-1, 'msg_invalid_document');
+		}
+		return $result;
+	}
+
+	/**
+	 * @param object $document Parent row locked by the caller.
+	 * @param bool $current_read Use a locking read to avoid an older snapshot.
+	 * @return int|null Null if the count could not be read.
+	 */
+	public static function countForLockedDocument($document, $current_read = TRUE)
+	{
+		$model = getModel('comment');
+		$previous = self::$comment_count_read;
+		// Keep the locked row available when an override delegates with one argument.
+		self::$comment_count_read = array('document' => $document, 'current_read' => $current_read);
+		try
+		{
+			$count = $model->getCommentCount($document->document_srl);
+		}
+		catch(Exception $exception)
+		{
+			$error = $exception;
+		}
+		catch(Error $exception)
+		{
+			$error = $exception;
+		}
+		self::$comment_count_read = $previous;
+		if(isset($error)) throw $error;
+		return $count;
+	}
+
+	/**
+	 * @param object $document Parent row locked by the caller.
+	 * @param string|null $last_updater Nickname recorded on insertion.
+	 * @param bool $inserted Update the document order and last updater.
+	 * @param bool $current_read Use a locking read to avoid an older snapshot.
+	 * @return BaseObject
+	 */
+	protected function refreshCommentCount($document, $last_updater = NULL, $inserted = FALSE, $current_read = TRUE)
+	{
+		$count = self::countForLockedDocument($document, $current_read);
+		if(!isset($count)) return new BaseObject(-1, 'msg_invalid_request');
+		return getController('document')->updateCommentCount($document->document_srl, $count, $last_updater, $inserted);
+	}
 
 	/**
 	 * Implemented if additional tasks are required when installing

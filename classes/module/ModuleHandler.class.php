@@ -929,9 +929,14 @@ class ModuleHandler extends Handler
 		{
 			Context::set('XE_VALIDATOR_ID', $_SESSION['XE_VALIDATOR_ID']);
 		}
-		if(count($_SESSION['INPUT_ERROR']))
+		if(!empty($_SESSION['INPUT_ERROR']) && is_array($_SESSION['INPUT_ERROR']))
 		{
-			Context::set('INPUT_ERROR', $_SESSION['INPUT_ERROR']);
+			// A previous request may have saved values before this fix was installed.
+			$fields = $this->_filterInputError($_SESSION['INPUT_ERROR']);
+			if($fields)
+			{
+				Context::set('INPUT_ERROR', $fields);
+			}
 		}
 
 		$this->_clearErrorSession();
@@ -959,10 +964,37 @@ class ModuleHandler extends Handler
 	{
 		$requestVars = Context::getRequestVars();
 		unset($requestVars->act, $requestVars->mid, $requestVars->vid, $requestVars->success_return_url, $requestVars->error_return_url);
-		foreach($requestVars AS $key => $value)
+		// _clearErrorSession() uses an empty string between submissions.
+		$previous = isset($_SESSION['INPUT_ERROR']) && is_array($_SESSION['INPUT_ERROR']) ? $_SESSION['INPUT_ERROR'] : array();
+		$fields = $this->_filterInputError(array_replace($previous, (array) $requestVars));
+		$_SESSION['INPUT_ERROR'] = $fields ? $fields : '';
+	}
+
+	/**
+	 * Keep form metadata out of the values to restore and remove nested passwords.
+	 *
+	 * @param array $fields Submitted or previously stored form fields.
+	 * @param bool $nested Whether these are fields inside an array.
+	 * @return array Fields that can be restored after a validation error.
+	 */
+	private function _filterInputError($fields, $nested = FALSE)
+	{
+		if(!$nested)
 		{
-			$_SESSION['INPUT_ERROR'][$key] = $value;
+			unset($fields['xe_validator_id'], $fields['ruleset']);
 		}
+		foreach($fields as $key => $value)
+		{
+			if(preg_match('/(?:^|_)(?:password|passwd|pwd)(?:[0-9]+|_(?:confirm|check|again))?$/iD', $key))
+			{
+				unset($fields[$key]);
+			}
+			elseif(is_array($value))
+			{
+				$fields[$key] = $this->_filterInputError($value, TRUE);
+			}
+		}
+		return $fields;
 	}
 
 	/**

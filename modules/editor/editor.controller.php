@@ -19,14 +19,25 @@ class editorController extends editor
 	 */
 	function procEditorSaveDoc()
 	{
-
-		$this->deleteSavedDoc(false);
-
 		$args = new stdClass;
 		$args->document_srl = Context::get('document_srl');
-		$args->content = Context::get('content');
-		$args->title = Context::get('title');
-		$output = $this->doSaveDoc($args);
+		$args->content = (string)Context::get('content');
+		$args->title = (string)Context::get('title');
+		if(!preg_match('/\A.{0,250}\z/us', $args->title))
+		{
+			return new BaseObject(-1, 'msg_autosave_title_too_long');
+		}
+
+		try
+		{
+			$output = $this->doSaveDoc($args);
+		}
+		catch(Exception $e)
+		{
+			return new BaseObject(-1, 'msg_error_occured');
+		}
+		if(!($output instanceof BaseObject)) return new BaseObject(-1, 'msg_error_occured');
+		if(!$output->toBool()) return $output;
 
 		$this->setMessage('msg_auto_saved');
 	}
@@ -259,29 +270,86 @@ class editorController extends editor
 	 */
 	function doSaveDoc($args)
 	{
-		if(!$args->document_srl) $args->document_srl = $_SESSION['upload_info'][$editor_sequence]->upload_target_srl;
-
-		// Get the current module if module_srl doesn't exist
-		if(!$args->module_srl) $args->module_srl = Context::get('module_srl');
+		if(empty($args->document_srl)) $args->document_srl = 0;
+		if(empty($args->module_srl)) $args->module_srl = Context::get('module_srl');
 		if(!$args->module_srl)
 		{
 			$current_module_info = Context::get('current_module_info');
 			$args->module_srl = $current_module_info->module_srl;
 		}
+		if(!$args->module_srl) return new BaseObject(-1, 'msg_invalid_request');
 
+		// Use the same owner for the writer lookup and the update.
+		unset($args->ipaddress, $args->certify_key, $args->member_srl, $args->new_certify_key);
 		if(Context::get('is_logged'))
 		{
 			$logged_info = Context::get('logged_info');
+			if(empty($logged_info->member_srl)) return new BaseObject(-1, 'msg_invalid_request');
 			$args->member_srl = $logged_info->member_srl;
 		}
 		else
 		{
-			$args->certify_key = $_COOKIE['autosave_certify_key_' . $args->module_srl];
-			if(!$args->certify_key) $args->certify_key = Password::createSecureSalt(40);
-			setcookie('autosave_certify_key_' . $args->module_srl, $args->certify_key, $_SERVER['REQUEST_TIME'] + 3600, '', '', false, true);
+			$cookie = 'autosave_certify_key_' . $args->module_srl;
+			if(!empty($_COOKIE[$cookie])) $args->certify_key = $_COOKIE[$cookie];
+			else if(!empty($_SERVER['REMOTE_ADDR'])) $args->ipaddress = $_SERVER['REMOTE_ADDR']; // Legacy drafts (#2208).
+			else return new BaseObject(-1, 'msg_invalid_request');
 		}
 
-		return executeQuery('editor.insertSavedDoc', $args);
+		$existing = DB::getInstance()->executeQuery('editor.getSavedDocument', $args, array('member_srl', 'certify_key', 'document_srl'), 'master');
+		if(!($existing instanceof BaseObject)) return new BaseObject(-1, 'msg_error_occured');
+		if(!$existing->toBool()) return $existing;
+		if(!isset($existing->data)) return new BaseObject(-1, 'msg_error_occured');
+		$rows = is_array($existing->data) ? $existing->data : array($existing->data);
+		$update = false;
+		$saved_srl = 0;
+		foreach($rows as $row)
+		{
+			// An IP may be shared with other members or guests. Do not treat
+			// their drafts as ours, or update an ambiguous legacy IP match.
+			if(isset($args->ipaddress) && ($row->member_srl || $row->certify_key)) continue;
+			if(count($rows) > 1) return new BaseObject(-1, 'msg_autosave_conflict');
+			$update = true;
+			$saved_srl = (int)$row->document_srl;
+		}
+
+		// The number becomes the upload target when the draft is restored. Keep it only if it was issued to
+		// or restored by this session, or is already in this draft. Otherwise save the text without it.
+		$args->document_srl = (int)$args->document_srl;
+		if($args->document_srl !== $saved_srl && !checkUserSequence($args->document_srl)) $args->document_srl = 0;
+
+		if(isset($cookie))
+		{
+			$key = isset($args->certify_key) ? $args->certify_key : Password::createSecureSalt(40);
+			if(!$update) $args->certify_key = $key;
+			else if(isset($args->ipaddress)) $args->new_certify_key = $key;
+		}
+
+		// No unique draft key exists. Never retry an unchanged UPDATE as an INSERT.
+		$output = executeQuery($update ? 'editor.updateSavedDoc' : 'editor.insertSavedDoc', $args);
+		if(!($output instanceof BaseObject) || !$output->toBool()) return $output;
+		if($update)
+		{
+			// A concurrent explicit deletion also produces zero changed rows.
+			// Confirm the submitted draft on the writer without recreating it.
+			$owner = new stdClass();
+			$owner->module_srl = $args->module_srl;
+			if(isset($cookie)) $owner->certify_key = $key;
+			else $owner->member_srl = $args->member_srl;
+			$saved = DB::getInstance()->executeQuery('editor.getSavedDocument', $owner, null, 'master_for_update');
+			if(!($saved instanceof BaseObject) || !$saved->toBool() || !isset($saved->data) || !is_object($saved->data)
+				|| (isset($cookie) ? $saved->data->certify_key !== $key : (string)$saved->data->member_srl !== (string)$args->member_srl)
+				|| (string)$saved->data->document_srl !== (string)$args->document_srl
+				|| (string)$saved->data->title !== (string)$args->title
+				|| (string)$saved->data->content !== (string)$args->content)
+			{
+				return new BaseObject(-1, 'msg_error_occured');
+			}
+		}
+		if(isset($cookie))
+		{
+			setcookie($cookie, $key, $_SERVER['REQUEST_TIME'] + 3600, '', '', false, true);
+		}
+		return $output;
 	}
 
 	/**
@@ -296,7 +364,11 @@ class editorController extends editor
 
 		$saved_doc = $oEditorModel->getSavedDoc(null);
 
-		$oFileController->setUploadInfo($editor_sequence, $saved_doc->document_srl);
+		// Restoring a draft must not enable uploads for an editor that this session has not opened with them.
+		if(!empty($_SESSION['upload_info'][$editor_sequence]->enabled))
+		{
+			$oFileController->setUploadInfo($editor_sequence, $saved_doc->document_srl);
+		}
 		$vars = $this->getVariables();
 		$this->add("editor_sequence", $editor_sequence);
 		$this->add("key", $primary_key);
@@ -353,7 +425,8 @@ class editorController extends editor
 		$oSaved = $oDocumentModel->getDocument($saved_doc->document_srl);
 		if(!$oSaved->isExists())
 		{
-			if($mode)
+			// The trigger deletes the attachments of this number.
+			if($mode && (!$saved_doc->document_srl || $this->isOwnUploadTarget($saved_doc->document_srl)))
 			{
 				$output = executeQuery('editor.getSavedDocument', $args);
 				$output = ModuleHandler::triggerCall('editor.deleteSavedDoc', 'after', $saved_doc);

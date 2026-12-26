@@ -1,0 +1,18 @@
+<query id="getCommentAttachments" action="select">
+    <tables>
+        <table name="files" alias="files" />
+        <table name="comments" alias="comments" />
+    </tables>
+    <columns>
+        <column name="files.file_srl" />
+        <column name="files.sid" />
+        <column name="files.module_srl" />
+        <column name="files.upload_target_srl" />
+        <column name="files.direct_download" />
+        <column name="files.uploaded_filename" />
+    </columns>
+    <conditions>
+        <condition operation="equal" column="comments.document_srl" var="document_srl" filter="number" notnull="notnull" />
+        <condition operation="equal" column="files.upload_target_srl" default="comments.comment_srl" pipe="and" />
+    </conditions>
+</query>

@@ -235,10 +235,18 @@ class documentController extends document
 		unset($obj->_saved_doc_message);
 		// Call a trigger (before)
 		$output = ModuleHandler::triggerCall('document.insertDocument', 'before', $obj);
-		if(!$output->toBool()) return $output;
+		if(!$output->toBool())
+		{
+			$oDB->rollback();
+			return $output;
+		}
 		// Register it if no given document_srl exists
 		if(!$obj->document_srl) $obj->document_srl = getNextSequence();
-		elseif(!$manual_inserted && !$isRestore && !checkUserSequence($obj->document_srl)) return new BaseObject(-1, 'msg_not_permitted');
+		elseif(!$manual_inserted && !$isRestore && !checkUserSequence($obj->document_srl))
+		{
+			$oDB->rollback();
+			return new BaseObject(-1, 'msg_not_permitted');
+		}
 
 		$oDocumentModel = getModel('document');
 		// Set to 0 if the category_srl doesn't exist
@@ -247,6 +255,7 @@ class documentController extends document
 			$category_list = $oDocumentModel->getCategoryList($obj->module_srl);
 			if(count($category_list) > 0 && !$category_list[$obj->category_srl]->grant)
 			{
+				$oDB->rollback();
 				return new BaseObject(-1, 'msg_not_permitted');
 			}
 			if(count($category_list) > 0 && !$category_list[$obj->category_srl]) $obj->category_srl = 0;
@@ -273,6 +282,7 @@ class documentController extends document
 			$obj->email_address = $logged_info->email_address;
 			$obj->homepage = $logged_info->homepage;
 		}
+		$from_trash = $isRestore && !$manual_inserted;
 		// If the tile is empty, extract string from the contents.
 		$obj->title = htmlspecialchars($obj->title, ENT_COMPAT | ENT_HTML401, 'UTF-8', false);
 		settype($obj->title, "string");
@@ -281,7 +291,7 @@ class documentController extends document
 		if($obj->title == '') $obj->title = 'Untitled';
 		// Remove XE's own tags from the contents.
 		$obj->content = preg_replace('!<\!--(Before|After)(Document|Comment)\(([0-9]+),([0-9]+)\)-->!is', '', $obj->content);
-		if(Mobile::isFromMobilePhone() && $obj->use_editor != 'Y')
+		if(!$from_trash && Mobile::isFromMobilePhone() && $obj->use_editor != 'Y')
 		{
 			if($obj->use_html != 'Y')
 			{
@@ -292,9 +302,13 @@ class documentController extends document
 		// Remove iframe and script if not a top adminisrator in the session.
 		if($logged_info->is_admin != 'Y') $obj->content = removeHackTag($obj->content);
 		// An error appears if both log-in info and user name don't exist.
-		if(!$logged_info->member_srl && !$obj->nick_name) return new BaseObject(-1,'msg_invalid_request');
+		if(!$logged_info->member_srl && !$obj->nick_name)
+		{
+			$oDB->rollback();
+			return new BaseObject(-1,'msg_invalid_request');
+		}
 
-		$obj->lang_code = Context::getLangType();
+		if(!$from_trash || !property_exists($obj, 'lang_code')) $obj->lang_code = Context::getLangType();
 		// Insert data into the DB
 		if(!$obj->status) $this->_checkDocumentStatusForOldVersion($obj);
 		$output = executeQuery('document.insertDocument', $obj);
@@ -302,6 +316,29 @@ class documentController extends document
 		{
 			$oDB->rollback();
 			return $output;
+		}
+		if($from_trash)
+		{
+			// Moderation may have changed comments while the document was in trash.
+			// The inserted row is already locked by this transaction.
+			require_once _XE_PATH_ . 'modules/comment/comment.class.php';
+			$count = comment::countForLockedDocument($obj);
+			if(!isset($count))
+			{
+				$oDB->rollback();
+				return new BaseObject(-1, 'msg_invalid_request');
+			}
+			$obj->comment_count = $count;
+			$count_args = new stdClass();
+			$count_args->document_srl = $obj->document_srl;
+			$count_args->comment_count = $count;
+			$count_args->last_update = $obj->last_update;
+			$count_output = executeQuery('document.updateCommentCount', $count_args);
+			if(!$count_output->toBool())
+			{
+				$oDB->rollback();
+				return $count_output;
+			}
 		}
 		// Insert extra variables if the document successfully inserted.
 		$extra_keys = $oDocumentModel->getExtraKeys($obj->module_srl);
@@ -491,6 +528,11 @@ class documentController extends document
 			}
 			$obj->content = nl2br($obj->content);
 		}
+		// Remove iframe and script if not a top adminisrator in the session.
+		if($logged_info->is_admin != 'Y')
+		{
+			$obj->content = removeHackTag($obj->content);
+		}
 		// Change not extra vars but language code of the original document if document's lang_code is different from author's setting.
 		if($source_obj->get('lang_code') != Context::getLangType())
 		{
@@ -513,11 +555,6 @@ class documentController extends document
 				$obj->title = $document_output->data->title;
 				$obj->content = $document_output->data->content;
 			}
-		}
-		// Remove iframe and script if not a top adminisrator in the session.
-		if($logged_info->is_admin != 'Y')
-		{
-			$obj->content = removeHackTag($obj->content);
 		}
 		// if temporary document, regdate is now setting
 		if($source_obj->get('status') == $this->getConfigStatus('temp')) $obj->regdate = date('YmdHis');
@@ -756,11 +793,19 @@ class documentController extends document
 		$oDB = &DB::getInstance();
 		$oDB->begin();
 
-		/*$output = executeQuery('document.insertTrash', $trash_args);
-		  if (!$output->toBool()) {
-		  $oDB->rollback();
-		  return $output;
-		  }*/
+		// The display object can contain a translation. Archive the locked base row.
+		$columns = array('title', 'content', 'lang_code');
+		$source = $oDB->executeQuery('document.getDocument', $trash_args, $columns, 'master_for_update');
+		if(!$source->toBool() || !$source->data)
+		{
+			$oDB->rollback();
+			return $source->toBool() ? new BaseObject(-1, 'msg_invalid_document') : $source;
+		}
+		$original = $oDocument->variables;
+		foreach($columns as $column)
+		{
+			$original[$column] = $source->data->$column;
+		}
 
 		// new trash module
 		require_once(_XE_PATH_.'modules/trash/model/TrashVO.php');
@@ -768,7 +813,7 @@ class documentController extends document
 		$oTrashVO->setTrashSrl(getNextSequence());
 		$oTrashVO->setTitle($oDocument->variables['title']);
 		$oTrashVO->setOriginModule('document');
-		$oTrashVO->setSerializedObject(serialize($oDocument->variables));
+		$oTrashVO->setSerializedObject(serialize($original));
 		$oTrashVO->setDescription($obj->description);
 
 		$oTrashAdminController = getAdminController('trash');
@@ -1667,6 +1712,12 @@ class documentController extends document
 		$args->parent_srl = (int)$args->parent_srl;
 
 		$oDocumentModel = getModel('document');
+		// The category and its parent must belong to the module checked above.
+		foreach(array($args->category_srl, $args->parent_srl) as $category_srl)
+		{
+			$category_info = $category_srl ? $oDocumentModel->getCategory($category_srl) : null;
+			if($category_info && $category_info->module_srl != $args->module_srl) return new BaseObject(-1, 'msg_not_permitted');
+		}
 
 		$oDB = &DB::getInstance();
 		$oDB->begin();
@@ -1730,6 +1781,12 @@ class documentController extends document
 		$module_info = $oModuleModel->getModuleInfoByModuleSrl($source_category->module_srl, $columnList);
 		$grant = $oModuleModel->getGrant($module_info, Context::get('logged_info'));
 		if(!$grant->manager) return new BaseObject(-1,'msg_not_permitted');
+		// The new parent or sibling must belong to the same module.
+		foreach(array($parent_category_srl, $target_category_srl) as $category_srl)
+		{
+			$category_info = $category_srl ? $oDocumentModel->getCategory($category_srl) : null;
+			if($category_info && $category_info->module_srl != $source_category->module_srl) return new BaseObject(-1, 'msg_not_permitted');
+		}
 
 		// First child of the parent_category_srl
 		$source_args = new stdClass;
@@ -1783,8 +1840,6 @@ class documentController extends document
 		// List variables
 		$args = Context::gets('module_srl','category_srl');
 
-		$oDB = &DB::getInstance();
-		$oDB->begin();
 		// Check permissions
 		$oModuleModel = getModel('module');
 		$columnList = array('module_srl', 'module');
@@ -1795,9 +1850,13 @@ class documentController extends document
 		$oDocumentModel = getModel('document');
 		// Get original information
 		$category_info = $oDocumentModel->getCategory($args->category_srl);
+		if($category_info->module_srl != $args->module_srl) return new BaseObject(-1, 'msg_not_permitted');
 		if($category_info->parent_srl) $parent_srl = $category_info->parent_srl;
 		// Display an error that the category cannot be deleted if it has a child node
 		if($oDocumentModel->getCategoryChlidCount($args->category_srl)) return new BaseObject(-1, 'msg_cannot_delete_for_child');
+
+		$oDB = &DB::getInstance();
+		$oDB->begin();
 		// Remove from the DB
 		$output = $this->deleteCategory($args->category_srl);
 		if(!$output->toBool())
@@ -2251,7 +2310,7 @@ class documentController extends document
 		$cart = Context::get('cart');
 		$document_srl_list = (!is_array($cart)) ? explode('|@|', $cart) : $cart;
 
-		array_map(function ($value) { return (int)$value; }, $document_srl_list);
+		$document_srl_list = array_map('intval', $document_srl_list);
 
 		$document_srl_count = count($document_srl_list);
 
@@ -2306,7 +2365,8 @@ class documentController extends document
 			if(!$module_srl) return new BaseObject(-1, 'fail_to_move');
 
 			$output = $oDocumentAdminController->copyDocumentModule($document_srl_list, $module_srl, $category_srl);
-			if(!$output->toBool()) return new BaseObject(-1, 'fail_to_move');
+			// Other errors can carry the query and the driver's text.
+			if(!$output->toBool()) return $output->get('unreadable_srls') ? $output : new BaseObject(-1, 'fail_to_move');
 
 			$msg_code = 'success_copied';
 		}
@@ -2362,6 +2422,7 @@ class documentController extends document
 		$module_srl = Context::get('target_module_srl');
 		if(preg_match('/^([0-9,]+)$/',$module_srl)) $module_srl = explode(',',$module_srl);
 		else $module_srl = array($module_srl);
+		if(!getModel('module')->isModuleManager($module_srl)) return new BaseObject(-1, 'msg_not_permitted');
 
 		$document_config = new stdClass();
 		$document_config->use_history = Context::get('use_history');
@@ -2442,6 +2503,12 @@ class documentController extends document
 			$obj->document_srl = $output->get('document_srl');
 			$oDocument = $oDocumentModel->getDocument($obj->document_srl, $this->grant->manager);
 		}
+		// Only pass through the filter's own notice. Later queries can change the DB error state.
+		if(!$output->toBool())
+		{
+			if($output instanceof SpamfilterDeniedWord) return $output;
+			return new BaseObject(-1, 'msg_error_occured');
+		}
 		// Set the attachment to be invalid state
 		if($oDocument->hasUploadedFiles())
 		{
@@ -2468,8 +2535,12 @@ class documentController extends document
 		if(count($documentSrlList) > 0)
 		{
 			$oDocumentModel = getModel('document');
-			$columnList = array('document_srl', 'title', 'nick_name', 'status');
+			$columnList = array('document_srl', 'module_srl', 'member_srl', 'title', 'nick_name', 'status');
 			$documentList = $oDocumentModel->getDocuments($documentSrlList, $this->grant->is_admin, false, $columnList);
+			foreach((array)$documentList as $oDocument)
+			{
+				if(!$oDocument->isGranted()) return new BaseObject(-1, 'msg_not_permitted');
+			}
 		}
 		else
 		{

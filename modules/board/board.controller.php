@@ -150,6 +150,12 @@ class boardController extends board
 
 		// insert a new document otherwise
 		} else {
+			// insertDocument() does not check the number of an anonymous document
+			if($bAnonymous && $obj->document_srl && !checkUserSequence($obj->document_srl))
+			{
+				return new BaseObject(-1, 'msg_not_permitted');
+			}
+
 			$output = $oDocumentController->insertDocument($obj, $bAnonymous);
 			$msg_code = 'success_registed';
 			$obj->document_srl = $output->get('document_srl');
@@ -327,12 +333,23 @@ class boardController extends board
 		{
 			$obj->comment_srl = getNextSequence();
 		} else {
-			$comment = $oCommentModel->getComment($obj->comment_srl, $this->grant->manager);
+			$comment = $oCommentModel->getComment($obj->comment_srl);
 		}
 
 		// if comment_srl is not existed, then insert the comment
 		if($comment->comment_srl != $obj->comment_srl)
 		{
+			// insertComment() does not check the number of an anonymous comment
+			if($bAnonymous && !checkUserSequence($obj->comment_srl))
+			{
+				return new BaseObject(-1, 'msg_not_permitted');
+			}
+
+			// insertComment() does not check whether comments are closed for an anonymous comment
+			if($bAnonymous && $oDocument->isLocked())
+			{
+				return new BaseObject(-1, 'msg_invalid_request');
+			}
 
 			// parent_srl is existed
 			if($obj->parent_srl)
@@ -357,8 +374,10 @@ class boardController extends board
 				return new BaseObject(-1,'msg_not_permitted');
 			}
 
+			// decides who can manage the comment while its document is in trash
+			$obj->module_srl = $comment->get('module_srl');
 			$obj->parent_srl = $comment->parent_srl;
-			$output = $oCommentController->updateComment($obj, $this->grant->manager);
+			$output = $oCommentController->updateComment($obj);
 			$comment_srl = $obj->comment_srl;
 		}
 
@@ -391,7 +410,8 @@ class boardController extends board
 		// generate comment  controller object
 		$oCommentController = getController('comment');
 
-		$output = $oCommentController->deleteComment($comment_srl, $this->grant->manager);
+		$oComment = getModel('comment')->getComment($comment_srl);
+		$output = $oCommentController->deleteComment($comment_srl, $oComment->isManager());
 		if(!$output->toBool())
 		{
 			return $output;

@@ -159,27 +159,7 @@ class boardView extends board
 		 * display the search options on the screen
 		 * add extra vaiables to the search options
 		 **/
-		// use search options on the template (the search options key has been declared, based on the language selected)
-		foreach($this->search_option as $opt) $search_option[$opt] = Context::getLang($opt);
-		$extra_keys = Context::get('extra_keys');
-		if($extra_keys)
-		{
-			foreach($extra_keys as $key => $val)
-			{
-				if($val->search == 'Y') $search_option['extra_vars'.$val->idx] = $val->name;
-			}
-		}
-		// remove a search option that is not public in member config
-		$memberConfig = getModel('module')->getModuleConfig('member');
-		foreach($memberConfig->signupForm as $signupFormElement)
-		{
-			if(in_array($signupFormElement->title, $search_option))
-			{
-				if($signupFormElement->isPublic == 'N')
-					unset($search_option[$signupFormElement->name]);
-			}
-		}
-		Context::set('search_option', $search_option);
+		Context::set('search_option', $this->_getSearchOption());
 
 		$oDocumentModel = getModel('document');
 		$statusNameList = $this->_getStatusNameList($oDocumentModel);
@@ -213,6 +193,35 @@ class boardView extends board
 
 		// setup the tmeplate file
 		$this->setTemplateFile('list');
+	}
+
+	/**
+	 * @brief get the search options that the board offers
+	 **/
+	function _getSearchOption()
+	{
+		// use search options on the template (the search options key has been declared, based on the language selected)
+		foreach($this->search_option as $opt) $search_option[$opt] = Context::getLang($opt);
+		$extra_keys = Context::get('extra_keys');
+		if($extra_keys)
+		{
+			foreach($extra_keys as $key => $val)
+			{
+				if($val->search == 'Y') $search_option['extra_vars'.$val->idx] = $val->name;
+			}
+		}
+		// remove a search option that is not public in member config
+		$memberConfig = getModel('module')->getModuleConfig('member');
+		foreach($memberConfig->signupForm as $signupFormElement)
+		{
+			if(in_array($signupFormElement->title, $search_option))
+			{
+				if($signupFormElement->isPublic == 'N')
+					unset($search_option[$signupFormElement->name]);
+			}
+		}
+
+		return $search_option;
 	}
 
 	/**
@@ -259,7 +268,7 @@ class boardView extends board
 			if($oDocument->isExists())
 			{
 				// if the module srl is not consistent
-				if($oDocument->get('module_srl')!=$this->module_info->module_srl )
+				if(!$this->module_info->module_srl || $oDocument->get('module_srl')!=$this->module_info->module_srl )
 				{
 					return $this->stop('msg_invalid_request');
 				}
@@ -419,10 +428,9 @@ class boardView extends board
 		// check document view grant
 		$this->dispBoardContentView();
 
-		$oDocumentModel = getModel('document');
-		$document_srl = Context::get('document_srl');
-		$oDocument = $oDocumentModel->getDocument($document_srl);
-		$comment_list = $oDocument->getComments();
+		// The document is empty if the user cannot view the requested one
+		$oDocument = Context::get('oDocument');
+		$comment_list = $this->stop_proc ? array() : $oDocument->getComments();
 
 		// setup the comment list
 		if(is_array($comment_list))
@@ -443,8 +451,8 @@ class boardView extends board
 	 * @brief display notice list (can be used by API)
 	 **/
 	function dispBoardNoticeList(){
-		// check the grant
-		if(!$this->grant->list)
+		// check the grant. Without a board, the query returns the documents of all boards
+		if(!$this->grant->list || !$this->module_srl)
 		{
 			Context::set('notice_list', array());
 			return;
@@ -461,8 +469,8 @@ class boardView extends board
 	 * @brief display board content list
 	 **/
 	function dispBoardContentList(){
-		// check the grant
-		if(!$this->grant->list)
+		// check the grant. Without a board, the query returns the documents of all boards
+		if(!$this->grant->list || !$this->module_srl)
 		{
 			Context::set('document_list', array());
 			Context::set('total_count', 0);
@@ -492,7 +500,9 @@ class boardView extends board
 		{
 			$search_option = $this->search_option;
 		}
-		if(isset($search_option[$args->search_target])==FALSE)
+		// an API request can contain any search_option
+		$board_search_option = $this->_getSearchOption();
+		if(isset($search_option[$args->search_target])==FALSE || isset($board_search_option[$args->search_target])==FALSE)
 		{
 			$args->search_target = '';
 		}
@@ -510,9 +520,19 @@ class boardView extends board
 		{
 			$args->sort_index = $this->module_info->order_target?$this->module_info->order_target:'list_order';
 		}
+		if($args->sort_index === 'nick_name')
+		{
+			$args->sort_by_nick_name = TRUE;
+		}
 		if(!in_array($args->order_type, array('asc','desc')))
 		{
 			$args->order_type = $this->module_info->order_type?$this->module_info->order_type:'asc';
+		}
+
+		// Compute the document position with the same page size as the filtered list.
+		if($args->category_srl || $args->search_keyword || ($args->search_target === 'title' && $args->search_keyword === '0'))
+		{
+			$args->list_count = $this->search_list_count > 0 ? $this->search_list_count : 20;
 		}
 
 		// set the current page of documents
@@ -526,12 +546,6 @@ class boardView extends board
 				Context::set('page', $page);
 				$args->page = $page;
 			}
-		}
-
-		// setup the list count to be serach list count, if the category or search keyword has been set
-		if($args->category_srl || $args->search_keyword)
-		{
-			$args->list_count = $this->search_list_count;
 		}
 
 		// if the consultation function is enabled,  the get the logged user information
@@ -603,8 +617,8 @@ class boardView extends board
 	 **/
 	function dispBoardTagList()
 	{
-		// check if there is not grant fot view list, then alert an warning message
-		if(!$this->grant->list)
+		// check if there is not grant fot view list, then alert an warning message. Without a board, the query returns the tags of all boards
+		if(!$this->grant->list || !$this->module_srl)
 		{
 			return $this->dispBoardMessage('msg_not_permitted');
 		}
@@ -613,7 +627,7 @@ class boardView extends board
 		$oTagModel = getModel('tag');
 
 		$obj = new stdClass;
-		$obj->mid = $this->module_info->mid;
+		$obj->module_srl = $this->module_srl;
 		$obj->list_count = 10000;
 		$output = $oTagModel->getTagList($obj);
 
@@ -824,6 +838,35 @@ class boardView extends board
 	}
 
 	/**
+	 * @brief check the grants and the document status as the document page does before it shows the comments
+	 * The caller checks that the document exists and belongs to this board.
+	 **/
+	function _isReadableDocument($oDocument)
+	{
+		if(!$this->grant->list)
+		{
+			return FALSE;
+		}
+
+		// the consultation function shows only notices and the documents of the user
+		if($this->consultation && !$oDocument->isNotice())
+		{
+			$logged_info = Context::get('logged_info');
+			if(abs($oDocument->get('member_srl')) != $logged_info->member_srl)
+			{
+				return FALSE;
+			}
+		}
+
+		if($this->grant->manager || $oDocument->isGranted())
+		{
+			return TRUE;
+		}
+
+		return $this->grant->view && !$oDocument->isSecret() && $oDocument->getStatus() != 'TEMP';
+	}
+
+	/**
 	 * @brief display comment wirte form
 	 **/
 	function dispBoardWriteComment()
@@ -891,7 +934,7 @@ class boardView extends board
 
 		// get the comment
 		$oCommentModel = getModel('comment');
-		$oSourceComment = $oCommentModel->getComment($parent_srl, $this->grant->manager);
+		$oSourceComment = $oCommentModel->getComment($parent_srl);
 
 		// if the comment is not existed, opoup an error message
 		if(!$oSourceComment->isExists())
@@ -903,9 +946,23 @@ class boardView extends board
 			return $this->dispBoardMessage('msg_invalid_request');
 		}
 
-		// Check allow comment
+		// the form shows the parent comment, so accept only a comment that the document page of this board shows
 		$oDocumentModel = getModel('document');
 		$oDocument = $oDocumentModel->getDocument($oSourceComment->get('document_srl'));
+		if(!$oDocument->isExists() || $oDocument->get('module_srl') != $this->module_srl)
+		{
+			return $this->dispBoardMessage('msg_invalid_request');
+		}
+		if(!$this->_isReadableDocument($oDocument))
+		{
+			return $this->dispBoardMessage('msg_not_permitted');
+		}
+		if($oSourceComment->get('status') != 1 && getController('comment')->isModuleUsingPublishValidation($this->module_srl))
+		{
+			return $this->dispBoardMessage('msg_invalid_request');
+		}
+
+		// Check allow comment
 		if(!$oDocument->allowComment())
 		{
 			return $this->dispBoardMessage('msg_not_allow_comment');
@@ -952,7 +1009,7 @@ class boardView extends board
 
 		// get comment information
 		$oCommentModel = getModel('comment');
-		$oComment = $oCommentModel->getComment($comment_srl, $this->grant->manager);
+		$oComment = $oCommentModel->getComment($comment_srl);
 
 		// if the comment is not exited, alert an error message
 		if(!$oComment->isExists())
@@ -996,7 +1053,7 @@ class boardView extends board
 		if($comment_srl)
 		{
 			$oCommentModel = getModel('comment');
-			$oComment = $oCommentModel->getComment($comment_srl, $this->grant->manager);
+			$oComment = $oCommentModel->getComment($comment_srl);
 		}
 
 		// if the comment is not existed, then back to the board content page
