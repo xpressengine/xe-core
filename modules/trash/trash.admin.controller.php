@@ -134,6 +134,77 @@ class trashAdminController extends trash
 		$ids = array_unique($ids);
 
 		$db = DB::getInstance();
+		$at_once = $ids;
+		$by_step = array();
+		// Steps cannot be committed inside a transaction of the caller
+		if(!$db->getTransactionLevel())
+		{
+			$output = $this->getRestorableRows($db, $ids, 'master');
+			if(!$output->toBool()) return $output;
+			foreach($output->get('rows') as $id => $row)
+			{
+				$controller = getAdminController($row->origin_module ? $row->origin_module : 'document');
+				if($this->canRestoreByStep($controller)) $by_step[$id] = $controller;
+			}
+			$at_once = array_diff($ids, array_keys($by_step));
+		}
+
+		if($at_once)
+		{
+			$output = $this->restoreAtOnce($db, $at_once);
+			if(!$output->toBool()) return $output;
+		}
+
+		$count = count($at_once);
+		$errors = array();
+		foreach($ids as $id)
+		{
+			if(!isset($by_step[$id])) continue;
+			$output = $by_step[$id]->restoreTrashItem($id, Context::get('restore_token'));
+			if($output->toBool())
+			{
+				$count++;
+				continue;
+			}
+			$errors[] = Context::getLang($output->getMessage());
+			// An item which the administrator has to check does not keep the others back
+			if(!$output->get('is_unsure')) break;
+		}
+		if($errors)
+		{
+			$message = implode(' ', array_unique($errors));
+			if($count) $message = sprintf(Context::getLang('msg_restored_partly'), count($ids), $count) . ' ' . $message;
+			return new BaseObject(-1, $message);
+		}
+
+		$this->setMessage('success_restore', 'info');
+
+		$returnUrl = Context::get('success_return_url') ? Context::get('success_return_url') : getNotEncodedUrl('', 'module', 'admin', 'act', 'dispTrashAdminList');
+		$this->setRedirectUrl($returnUrl);
+	}
+
+	/**
+	 * @param object $controller
+	 * @return bool FALSE if a module which extends the controller has only its own restoreTrash()
+	 */
+	private function canRestoreByStep($controller)
+	{
+		if(!$controller || !method_exists($controller, 'restoreTrashItem')) return FALSE;
+		if(!method_exists($controller, 'restoreTrash')) return TRUE;
+
+		$by_step = new ReflectionMethod($controller, 'restoreTrashItem');
+		$at_once = new ReflectionMethod($controller, 'restoreTrash');
+		return $by_step->class === $at_once->class || is_subclass_of($by_step->class, $at_once->class);
+	}
+
+	/**
+	 * Restore the items in one transaction
+	 * @param DB $db
+	 * @param int[]|string[] $ids
+	 * @return BaseObject
+	 */
+	private function restoreAtOnce($db, $ids)
+	{
 		$level = $db->getTransactionLevel();
 		try
 		{
@@ -161,12 +232,7 @@ class trashAdminController extends trash
 			$this->rollbackRestore($db, $level);
 			if($output->toBool()) return new BaseObject(-1, 'fail_restore');
 		}
-		if(!$output->toBool()) return $output;
-
-		$this->setMessage('success_restore', 'info');
-
-		$returnUrl = Context::get('success_return_url') ? Context::get('success_return_url') : getNotEncodedUrl('', 'module', 'admin', 'act', 'dispTrashAdminList');
-		$this->setRedirectUrl($returnUrl);
+		return $output;
 	}
 
 	/**
@@ -192,9 +258,32 @@ class trashAdminController extends trash
 	private function restoreSelection($db, $ids)
 	{
 		// Recheck the complete selection on the writer before calling the first hook.
+		$output = $this->getRestorableRows($db, $ids, 'master_for_update');
+		if(!$output->toBool()) return $output;
+		$rows = $output->get('rows');
+
+		$level = $db->getTransactionLevel();
+		foreach($ids as $id)
+		{
+			$output = $this->restoreItem($rows[$id]);
+			if(!$output->toBool()) return $output;
+			if($db->getTransactionLevel() !== $level) return new BaseObject(-1, 'fail_restore');
+		}
+		if(!$this->_emptyTrash($ids)) return new BaseObject(-1, 'fail_empty');
+		return new BaseObject();
+	}
+
+	/**
+	 * @param DB $db
+	 * @param int[]|string[] $ids
+	 * @param string $type master or master_for_update
+	 * @return BaseObject It has the rows by trash_srl. An error if any item is missing or the member does not manage its module
+	 */
+	private function getRestorableRows($db, $ids, $type)
+	{
 		$args = new stdClass();
 		$args->trashSrls = $ids;
-		$output = $db->executeQuery('trash.getSelectedTrash', $args, NULL, 'master_for_update');
+		$output = $db->executeQuery('trash.getSelectedTrash', $args, NULL, $type);
 		if(!$output->toBool()) return $output;
 		$rows = array();
 		foreach(is_array($output->data) ? $output->data : array($output->data) as $row)
@@ -210,15 +299,9 @@ class trashAdminController extends trash
 			if(!$oModuleModel->isModuleManager((int)$object->module_srl)) return new BaseObject(-1, 'msg_not_permitted');
 		}
 
-		$level = $db->getTransactionLevel();
-		foreach($ids as $id)
-		{
-			$output = $this->restoreItem($rows[$id]);
-			if(!$output->toBool()) return $output;
-			if($db->getTransactionLevel() !== $level) return new BaseObject(-1, 'fail_restore');
-		}
-		if(!$this->_emptyTrash($ids)) return new BaseObject(-1, 'fail_empty');
-		return new BaseObject();
+		$output = new BaseObject();
+		$output->add('rows', $rows);
+		return $output;
 	}
 
 	/**

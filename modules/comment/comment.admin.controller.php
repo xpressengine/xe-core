@@ -502,8 +502,9 @@ class commentAdminController extends comment
 	}
 
 	/**
-	 * Restore comment from trash module, called by trash module
-	 * this method is passived
+	 * Restore a comment at once, inside the transaction of the caller if there is one. The caller removes the copy in the trash
+	 * If it fails, tables without transactions keep what the triggers have done. restoreTrashItem() can go on from there
+	 * @param object $originObject
 	 * @return object
 	 */
 	function restoreTrash($originObject)
@@ -513,25 +514,131 @@ class commentAdminController extends comment
 			$originObject = (object) $originObject;
 		}
 
-		$obj = new stdClass();
-		$obj->document_srl = $originObject->document_srl;
-		$obj->comment_srl = $originObject->comment_srl;
-		$obj->parent_srl = $originObject->parent_srl;
-		$obj->content = $originObject->content;
-		$obj->password = $originObject->password;
-		$obj->nick_name = $originObject->nick_name;
-		$obj->member_srl = $originObject->member_srl;
-		$obj->email_address = $originObject->email_address;
-		$obj->homepage = $originObject->homepage;
-		$obj->is_secret = $originObject->is_secret;
-		$obj->notify_message = $originObject->notify_message;
-		// the document may have moved while the comment was in trash
-		$obj->module_srl = getModel('document')->getDocument($originObject->document_srl)->get('module_srl');
+		$output = $this->_getCommentOnMaster($originObject->comment_srl);
+		if(!$output->toBool()) return $output;
+		if($output->data) return new BaseObject(-1, 'msg_comment_exists');
 
-		$oCommentController = getController('comment');
-		$output = $oCommentController->insertComment($obj, true);
+		$obj = $this->_createRestoredComment($originObject);
+		if(!$obj) return new BaseObject(-1, 'msg_invalid_document');
 
+		$output = ModuleHandler::triggerCall('comment.insertComment', 'before', $obj);
+		if(!$output->toBool()) return $output;
+
+		$oDB = DB::getInstance();
+		$oDB->begin();
+		$output = getController('comment')->restoreComment($obj);
+		if($output->toBool()) $output = ModuleHandler::triggerCall('comment.insertComment', 'after', $obj);
+		if(!$output->toBool())
+		{
+			$oDB->rollback();
+			return $output;
+		}
+		$oDB->commit();
+
+		$output->add('comment_srl', $obj->comment_srl);
 		return $output;
+	}
+
+	/**
+	 * Restore a comment step by step and remove its copy in the trash, called by trash module outside of any transaction
+	 * If a step fails, the next call for the same item goes on from there
+	 * @param int $trash_srl
+	 * @param string $token See TrashRestore::resume()
+	 * @return object
+	 */
+	function restoreTrashItem($trash_srl, $token = '')
+	{
+		require_once(_XE_PATH_ . 'modules/trash/model/TrashRestore.php');
+
+		$oRestore = new TrashRestore();
+		$output = $oRestore->load($trash_srl);
+		if(!$output->toBool()) return $output;
+		$origin = $oRestore->getOrigin();
+
+		$written = $this->_getCommentOnMaster($origin->comment_srl);
+		if(!$written->toBool()) return $oRestore->createError($written);
+		if($written->data)
+		{
+			// Without a mark it is not known who has written it, for example after a move to the trash which stopped halfway
+			$obj = $oRestore->getObject();
+			if($oRestore->getPhase() === 'before' || $written->data->document_srl != $obj->document_srl || $written->data->regdate != $obj->regdate)
+			{
+				return new BaseObject(-1, 'msg_comment_exists');
+			}
+		}
+
+		$output = $oRestore->resume($token);
+		if(!$output->toBool()) return $output;
+		// It was restored and has been deleted since then
+		if(!$written->data && $oRestore->getPhase() === 'after') $oRestore->reset();
+
+		$obj = $oRestore->getObject();
+		if(!$obj) $obj = $this->_createRestoredComment($origin);
+		if(!$obj) return new BaseObject(-1, 'msg_invalid_document');
+
+		$is_resumed = $oRestore->getPhase() === 'write';
+		if($oRestore->getPhase() === 'before')
+		{
+			$output = $oRestore->callTriggers('comment.insertComment', 'before', $obj);
+			if(!$output->toBool()) return $output;
+		}
+
+		if($oRestore->getPhase() !== 'after')
+		{
+			// Only one request gets past this
+			$output = $oRestore->setPhase('write', $obj);
+			if(!$output->toBool()) return $output;
+			$output = getController('comment')->restoreComment($obj, $is_resumed);
+			// The database classes do not tell if a commit has failed
+			if($output->toBool()) $output = $written = $this->_getCommentOnMaster($origin->comment_srl);
+			if($output->toBool() && !$output->data) $output = new BaseObject(-1, 'fail_restore');
+			if(!$output->toBool()) return $oRestore->stop($output);
+			$output = $oRestore->setPhase('after', $obj);
+			if(!$output->toBool()) return $output;
+		}
+		// The document may have moved since the last restore
+		else $obj->module_srl = $written->data->module_srl;
+
+		$output = $oRestore->callTriggers('comment.insertComment', 'after', $obj);
+		if(!$output->toBool()) return $output;
+
+		return $oRestore->finish();
+	}
+
+	/**
+	 * @param object $originObject
+	 * @return object|null null if the document does not exist
+	 */
+	private function _createRestoredComment($originObject)
+	{
+		$oDocument = getModel('document')->getDocument($originObject->document_srl);
+		if(!$originObject->comment_srl || !$oDocument->isExists()) return NULL;
+
+		$obj = new stdClass();
+		$obj->status = 1;
+		$obj->regdate = date('YmdHis');
+		$columns = array('document_srl', 'comment_srl', 'parent_srl', 'content', 'password', 'nick_name', 'user_id', 'user_name', 'member_srl', 'email_address', 'homepage',
+			'is_secret', 'notify_message', 'voted_count', 'blamed_count', 'regdate', 'last_update', 'ipaddress', 'list_order', 'status');
+		foreach($columns as $name)
+		{
+			if(isset($originObject->{$name})) $obj->{$name} = $originObject->{$name};
+		}
+		if(!$obj->list_order) $obj->list_order = getNextSequence() * -1;
+		$obj->module_srl = $oDocument->get('module_srl');
+		$obj->__isupdate = FALSE;
+
+		return $obj;
+	}
+
+	/**
+	 * @param int $comment_srl
+	 * @return object
+	 */
+	private function _getCommentOnMaster($comment_srl)
+	{
+		$args = new stdClass();
+		$args->comment_srl = $comment_srl;
+		return DB::getInstance()->executeQuery('comment.getComment', $args, NULL, 'master');
 	}
 
 	/**

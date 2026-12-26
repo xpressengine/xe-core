@@ -364,76 +364,7 @@ class commentController extends comment
 		}
 
 		// Enter a list of comments first
-		$list_args = new stdClass();
-		$list_args->comment_srl = $obj->comment_srl;
-		$list_args->document_srl = $obj->document_srl;
-		$list_args->module_srl = $obj->module_srl;
-		$list_args->regdate = $obj->regdate;
-
-		// If parent comment doesn't exist, set data directly
-		if(!$obj->parent_srl)
-		{
-			$list_args->head = $list_args->arrange = $obj->comment_srl;
-			$list_args->depth = 0;
-			// If parent comment exists, get information of the parent comment
-		}
-		else
-		{
-			// get information of the parent comment posting
-			$parent_args = new stdClass();
-			$parent_args->comment_srl = $obj->parent_srl;
-			$parent_output = $oDB->executeQuery('comment.getCommentListItem', $parent_args, NULL, 'master_for_update');
-
-			// return if no parent comment exists
-			if(!$parent_output->toBool() || !$parent_output->data)
-			{
-				$oDB->rollback();
-				return new BaseObject(-1, 'msg_invalid_comment');
-			}
-
-			$parent = $parent_output->data;
-
-			$list_args->head = $parent->head;
-			$list_args->depth = $parent->depth + 1;
-
-			// if the depth of comments is less than 2, execute insert.
-			if($list_args->depth < 2)
-			{
-				$list_args->arrange = $obj->comment_srl;
-				// if the depth of comments is greater than 2, execute update.
-			}
-			else
-			{
-				// get the top listed comment among those in lower depth and same head with parent's.
-				$p_args = new stdClass();
-				$p_args->head = $parent->head;
-				$p_args->arrange = $parent->arrange;
-				$p_args->depth = $parent->depth;
-				$output = $oDB->executeQuery('comment.getCommentParentNextSibling', $p_args, NULL, 'master_for_update');
-				if(!$output->toBool())
-				{
-					$oDB->rollback();
-					return $output;
-				}
-
-				if($output->data->arrange)
-				{
-					$list_args->arrange = $output->data->arrange;
-					$output = executeQuery('comment.updateCommentListArrange', $list_args);
-					if(!$output->toBool())
-					{
-						$oDB->rollback();
-						return $output;
-					}
-				}
-				else
-				{
-					$list_args->arrange = $obj->comment_srl;
-				}
-			}
-		}
-
-		$output = executeQuery('comment.insertCommentList', $list_args);
+		$output = $this->_insertCommentListItem($obj);
 		if(!$output->toBool())
 		{
 			$oDB->rollback();
@@ -498,6 +429,178 @@ class commentController extends comment
 		$this->sendEmailToAdminAfterInsertComment($obj);
 
 		$output->add('comment_srl', $obj->comment_srl);
+
+		return $output;
+	}
+
+	/**
+	 * Enter a comment in the list, below its parent
+	 * @param object $obj
+	 * @return object
+	 */
+	protected function _insertCommentListItem($obj)
+	{
+		$list_args = new stdClass();
+		$list_args->comment_srl = $obj->comment_srl;
+		$list_args->document_srl = $obj->document_srl;
+		$list_args->module_srl = $obj->module_srl;
+		$list_args->regdate = $obj->regdate;
+
+		// If parent comment doesn't exist, set data directly
+		if(!$obj->parent_srl)
+		{
+			$list_args->head = $list_args->arrange = $obj->comment_srl;
+			$list_args->depth = 0;
+			// If parent comment exists, get information of the parent comment
+		}
+		else
+		{
+			// get information of the parent comment posting
+			$parent_args = new stdClass();
+			$parent_args->comment_srl = $obj->parent_srl;
+			$parent_output = DB::getInstance()->executeQuery('comment.getCommentListItem', $parent_args, NULL, 'master_for_update');
+
+			// return if no parent comment exists
+			if(!$parent_output->toBool() || !$parent_output->data)
+			{
+				return new BaseObject(-1, 'msg_invalid_comment');
+			}
+
+			$parent = $parent_output->data;
+
+			$list_args->head = $parent->head;
+			$list_args->depth = $parent->depth + 1;
+
+			// if the depth of comments is less than 2, execute insert.
+			if($list_args->depth < 2)
+			{
+				$list_args->arrange = $obj->comment_srl;
+				// if the depth of comments is greater than 2, execute update.
+			}
+			else
+			{
+				// get the top listed comment among those in lower depth and same head with parent's.
+				$p_args = new stdClass();
+				$p_args->head = $parent->head;
+				$p_args->arrange = $parent->arrange;
+				$p_args->depth = $parent->depth;
+				$output = DB::getInstance()->executeQuery('comment.getCommentParentNextSibling', $p_args, NULL, 'master_for_update');
+				if(!$output->toBool())
+				{
+					return $output;
+				}
+
+				if($output->data->arrange)
+				{
+					$list_args->arrange = $output->data->arrange;
+					$output = executeQuery('comment.updateCommentListArrange', $list_args);
+					if(!$output->toBool())
+					{
+						return $output;
+					}
+				}
+				else
+				{
+					$list_args->arrange = $obj->comment_srl;
+				}
+			}
+		}
+
+		return executeQuery('comment.insertCommentList', $list_args);
+	}
+
+	/**
+	 * Write a comment of the trash again. It keeps its dates, votes, address, password and status, and it is not announced as a new one
+	 * What an earlier restore has written already is left as it is. commentAdminController calls the triggers
+	 * @param object $obj
+	 * @param bool $is_resumed An earlier restore of the same comment has failed
+	 * @return object
+	 */
+	function restoreComment($obj, $is_resumed = FALSE)
+	{
+		$oDB = DB::getInstance();
+		$current_read = $this->beginCommentWrite($oDB);
+		$output = $this->_restoreComment($obj, $is_resumed, $current_read);
+		if($output->toBool()) $oDB->commit();
+		else $oDB->rollback();
+
+		return $output;
+	}
+
+	/**
+	 * @param object $obj
+	 * @param bool $is_resumed
+	 * @param bool $current_read
+	 * @return object
+	 */
+	private function _restoreComment($obj, $is_resumed, $current_read)
+	{
+		$lock = $this->lockCommentDocument($obj->document_srl);
+		if(!$lock->toBool()) return $lock;
+		$document = $lock->data;
+
+		// The document may have moved while the comment was in the trash
+		$obj->module_srl = $document->module_srl;
+
+		$oDB = DB::getInstance();
+		$read = $current_read ? 'master_for_update' : 'master';
+		$args = new stdClass();
+		$args->comment_srl = $obj->comment_srl;
+		$written = $oDB->executeQuery('comment.getComment', $args, NULL, $read);
+		if(!$written->toBool()) return $written;
+		$is_listed = FALSE;
+		if($written->data)
+		{
+			if(!$is_resumed) return new BaseObject(-1, 'msg_comment_exists');
+			$output = $oDB->executeQuery('comment.getCommentListItem', $args, NULL, $read);
+			if(!$output->toBool()) return $output;
+			$is_listed = !empty($output->data);
+		}
+		elseif($is_resumed)
+		{
+			// Only the entry in the list can be left if just one of the two tables has transactions
+			$output = executeQuery('comment.deleteCommentList', $args);
+			if(!$output->toBool()) return $output;
+		}
+
+		// getFilesCount() of the file module returns 0 if the query fails
+		$args->upload_target_srl = $obj->comment_srl;
+		$output = $oDB->executeQuery('file.getFilesCount', $args, NULL, 'master');
+		if(!$output->toBool()) return $output;
+		$obj->uploaded_count = (int)$output->data->count;
+
+		if(!$is_listed)
+		{
+			$output = $this->_insertCommentListItem($obj);
+			if($output->getMessage() === 'msg_invalid_comment') return new BaseObject(-1, 'msg_restore_parent_first');
+			if(!$output->toBool()) return $output;
+		}
+
+		if(!$written->data)
+		{
+			$logged_info = Context::get('logged_info');
+			if($logged_info->is_admin != 'Y') $obj->content = removeHackTag($obj->content);
+
+			$output = executeQuery('comment.insertComment', $obj);
+			if(!$output->toBool()) return $output;
+		}
+		else $obj->content = $written->data->content;
+
+		// A pending comment is not counted
+		if($obj->status != 1 && $this->isModuleUsingPublishValidation($obj->module_srl)) return new BaseObject();
+
+		// Only the count changes. The restored comment is not the latest one
+		$args = new stdClass();
+		$args->document_srl = $document->document_srl;
+		$args->comment_count = self::countForLockedDocument($document, $current_read);
+		if(!isset($args->comment_count)) return new BaseObject(-1, 'msg_invalid_request');
+		$output = executeQuery('document.updateCommentCountOnly', $args);
+
+		$oCacheHandler = CacheHandler::getInstance('object');
+		if($oCacheHandler->isSupport())
+		{
+			$oCacheHandler->delete('document_item:' . getNumberingPath($document->document_srl) . $document->document_srl);
+		}
 
 		return $output;
 	}

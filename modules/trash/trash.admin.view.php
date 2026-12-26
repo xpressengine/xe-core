@@ -104,6 +104,14 @@ class trashAdminView extends trash
 		Context::set('oTrashVO',$output->data);
 		Context::set('oOrigin',$originObject);
 
+		require_once(_XE_PATH_ . 'modules/trash/model/TrashRestore.php');
+		$oRestore = new TrashRestore();
+		if($oRestore->load($trash_srl)->toBool())
+		{
+			Context::set('restore_stopped', $oRestore->getStopped());
+			Context::set('restore_token', $oRestore->getToken());
+		}
+
 		$oMemberModel = &getModel('member');
 		$remover_info = $oMemberModel->getMemberInfoByMemberSrl($output->data->getRemoverSrl());
 		Context::set('remover_info', $remover_info);

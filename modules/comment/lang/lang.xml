@@ -312,4 +312,14 @@
 		<value xml:lang="en"><![CDATA[There are no selected comment.]]></value>
 		<value xml:lang="jp"><![CDATA[選択したコメントがありません。]]></value>
 	</item>
+	<item name="msg_comment_exists">
+		<value xml:lang="ko"><![CDATA[같은 번호의 댓글이 이미 있어 복원하지 않았습니다. 그 댓글과 휴지통의 사본은 그대로 두었습니다.]]></value>
+		<value xml:lang="en"><![CDATA[The comment was not restored because a comment with the same number already exists. That comment and the copy in the trash were left as they are.]]></value>
+		<value xml:lang="jp"><![CDATA[同じ番号のコメントが既にあるため、復元しませんでした。そのコメントとゴミ箱のコピーはそのまま残しました。]]></value>
+	</item>
+	<item name="msg_restore_parent_first">
+		<value xml:lang="ko"><![CDATA[윗댓글이 없어 복원하지 못했습니다. 윗댓글이 휴지통에 있으면 먼저 복원해 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[The comment was not restored because its parent comment does not exist. If the parent is in the trash, restore it first.]]></value>
+		<value xml:lang="jp"><![CDATA[親コメントがないため復元できませんでした。親コメントがゴミ箱にある場合は、先に復元してください。]]></value>
+	</item>
 </lang>
