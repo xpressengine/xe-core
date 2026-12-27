@@ -131,10 +131,9 @@ jQuery(function($){
 	$('.tg').click(function(){
 		$(this).parent('.h3').next('.tgo').toggleClass('open');
 	});
-	var loaded = false;
 	$('.tgr').click(function(){
-		if(!loaded) {
-			loaded = true;
+		if(!$('#cl').length && !$('#clb').data('commentLoading')) {
+			$('#clb').data('commentLoading', true);
 			{@ $lastpage = 1; }
 			{@ $temp = $oDocument->getComments() }
 			<!--@if($oDocument->comment_page_navigation)-->
