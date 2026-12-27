@@ -10,6 +10,7 @@ class TrashVO
 	var $description;
 	var $ipaddress;
 	var $removerSrl;
+	var $removerFound;
 	var $userId;
 	var $nickName;
 	var $regdate;

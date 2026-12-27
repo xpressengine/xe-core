@@ -36,6 +36,18 @@
 		<value xml:lang="jp"><![CDATA[ゴミ箱に移動しました。]]></value>
 		<value xml:lang="zh-TW"><![CDATA[移至回收桶]]></value>
 	</item>
+	<item name="trash_empty_summary">
+		<value xml:lang="ko"><![CDATA[영구 삭제 대상 총 %d건 (처리자 정보가 없는 항목 %d건 포함)]]></value>
+		<value xml:lang="en"><![CDATA[Items to delete permanently: %d. Removed by accounts no longer available: %d.]]></value>
+		<value xml:lang="jp"><![CDATA[完全に削除する項目は全%d件です（削除者情報なし%d件を含む）。]]></value>
+		<value xml:lang="zh-TW"><![CDATA[將永久刪除 %d 筆項目，其中 %d 筆沒有對應的刪除者帳號。]]></value>
+	</item>
+	<item name="msg_trash_changed">
+		<value xml:lang="ko"><![CDATA[휴지통을 비우기 전에 삭제 대상을 다시 확인해 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[Review the current items before emptying the recycle bin.]]></value>
+		<value xml:lang="jp"><![CDATA[ゴミ箱を空にする前に対象を再確認してください。]]></value>
+		<value xml:lang="zh-TW"><![CDATA[請先重新確認要刪除的項目。]]></value>
+	</item>
 	<item name="empty_trash_all">
 		<value xml:lang="ko"><![CDATA[휴지통 비우기]]></value>
 		<value xml:lang="en"><![CDATA[Empty Recycle Bin]]></value>

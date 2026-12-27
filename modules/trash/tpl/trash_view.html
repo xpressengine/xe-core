@@ -7,7 +7,10 @@
 	<tr>
 		<th scope="col" class="nowr">{$lang->trasher}</th>
 		<td>
-		{htmlspecialchars($remover_info->nick_name)} <a href="#popup_menu_area" class="member_{$oTrashVO->getRemoverSrl()}" onclick="return false">[{$remover_info->user_id}]</a>
+			<block cond="isset($remover_info->member_srl)">
+				{htmlspecialchars($remover_info->nick_name)} <a href="#popup_menu_area" class="member_{$oTrashVO->getRemoverSrl()}" onclick="return false">[{$remover_info->user_id}]</a>
+			</block>
+			<span cond="!isset($remover_info->member_srl)">{$oTrashVO->getRemoverSrl() ? '#' . $oTrashVO->getRemoverSrl() : '-'}</span>
 		</td>
 	</tr>
 	<tr>

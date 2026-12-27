@@ -23,7 +23,7 @@ class trashModel extends trash
 
 		$args = new stdClass();
 		$args->trashSrl = $trashSrl;
-		$output = executeQuery('trash.getTrash', $args, $columnList);
+		$output = DB::getInstance()->executeQuery('trash.getTrash', $args, $columnList, 'master');
 
 		$this->_setTrashObject($oTrashVO, $output->data);
 		$output->data = $oTrashVO;
@@ -39,7 +39,8 @@ class trashModel extends trash
 	 */
 	function getTrashList($args, $columnList = array())
 	{
-		$output = executeQueryArray('trash.getTrashList', $args, $columnList);
+		$output = DB::getInstance()->executeQuery('trash.getTrashList', $args, $columnList, 'master');
+		if(is_object($output->data)) $output->data = array($output->data);
 
 		if(is_array($output->data))
 		{
@@ -54,6 +55,43 @@ class trashModel extends trash
 	}
 
 	/**
+	 * Compare the displayed page with the IDs used to confirm permanent deletion.
+	 *
+	 * @param BaseObject|null $list Displayed rows, if requested.
+	 * @param int $pageSize Number of displayed items per page.
+	 * @return BaseObject No confirmation data if the displayed page has changed.
+	 */
+	public function getEmptyPreview($list = NULL, $pageSize = 30)
+	{
+		$output = DB::getInstance()->executeQuery('trash.getTrashAllList', array(), array('T.trash_srl', 'M.member_srl'), 'master');
+		if(!$output->toBool()) return $output;
+		if(is_object($output->data)) $output->data = array($output->data);
+
+		$targets = array();
+		$missing = 0;
+		foreach((array)$output->data as $row)
+		{
+			$targets[$row->trash_srl] = isset($row->member_srl);
+			if(!isset($row->member_srl)) $missing++;
+		}
+		$output->data = NULL;
+		// Match the descending order of getTrashList without fetching all item bodies.
+		krsort($targets, SORT_NUMERIC);
+		if($list)
+		{
+			$page = array();
+			foreach((array)$list->data as $item)
+			{
+				$page[$item->getTrashSrl()] = $item->removerFound;
+			}
+			$offset = (max(1, $list->page) - 1) * $pageSize;
+			if(count($targets) != $list->total_count || $page !== array_slice($targets, $offset, $pageSize, TRUE)) return $output;
+		}
+		$output->data = array('count' => count($targets), 'missing' => $missing, 'snapshot' => self::getEmptyTrashSnapshot($targets));
+		return $output;
+	}
+
+	/**
 	 * Get TrashVO all list
 	 * @param object $args
 	 * @param array $columnList
@@ -61,7 +99,8 @@ class trashModel extends trash
 	 */
 	function getTrashAllList($args, $columnList = array())
 	{
-		$output = executeQueryArray('trash.getTrashAllList', $args, $columnList);
+		$output = DB::getInstance()->executeQuery('trash.getTrashAllList', $args, $columnList, 'master');
+		if(is_object($output->data)) $output->data = array($output->data);
 
 		if(is_array($output->data))
 		{
@@ -91,6 +130,7 @@ class trashModel extends trash
 		$oTrashVO->setDescription($stdObject->description);
 		$oTrashVO->setIpaddress($stdObject->ipaddress);
 		$oTrashVO->setRemoverSrl($stdObject->remover_srl);
+		$oTrashVO->removerFound = isset($stdObject->member_srl);
 		$oTrashVO->setUserId($stdObject->user_id);
 		$oTrashVO->setNickName($stdObject->nick_name);
 		$oTrashVO->setRegdate($stdObject->regdate);

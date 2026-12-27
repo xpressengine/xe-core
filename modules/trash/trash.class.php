@@ -44,6 +44,17 @@ class trash extends ModuleObject
 
 		return new BaseObject(0,'success_updated');
 	}
+
+	/**
+	 * Compare each ID and remover presence without changing the module cleanup order.
+	 *
+	 * @param bool[] $targets Remover presence by trash ID in descending ID order.
+	 * @return string
+	 */
+	protected static function getEmptyTrashSnapshot($targets)
+	{
+		return sha1(serialize($targets));
+	}
 }
 /* End of file trash.class.php */
 /* Location: ./modules/trash/trash.class.php */

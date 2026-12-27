@@ -23,7 +23,7 @@ class trashAdminView extends trash
 
 	/**
 	 * Trash list
-	 * @return void
+	 * @return void|BaseObject
 	 */
 	function dispTrashAdminList()
 	{
@@ -37,6 +37,14 @@ class trashAdminView extends trash
 
 		$oTrashModel = getModel('trash');
 		$output = $oTrashModel->getTrashList($args);
+		if(!$output->toBool()) return $output;
+		Context::set('empty_preview', NULL);
+		if(Context::get('preview_empty') === 'Y')
+		{
+			$preview = $oTrashModel->getEmptyPreview($output, $args->list_count);
+			if(!$preview->toBool()) return $preview;
+			Context::set('empty_preview', $preview->data);
+		}
 
 		// Leave out the items of modules that the member does not manage.
 		$oModuleModel = getModel('module');
