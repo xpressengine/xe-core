@@ -15,6 +15,13 @@ class memberController extends member
 	var $memberInfo;
 
 	/**
+	 * Whether the login in progress is an auto-login
+	 *
+	 * @var bool
+	 */
+	private $is_autologin = FALSE;
+
+	/**
 	 * Initialization
 	 *
 	 * @return void
@@ -1776,6 +1783,9 @@ class memberController extends member
 	 */
 	function doAutologin()
 	{
+		// A login has moved to a session with a new ID since this request was sent. See _renewSession()
+		if(isset($_SESSION['session_renewed'])) return;
+
 		// Get a key value of auto log-in
 		$args = new stdClass;
 		$args->autologin_key = $_COOKIE['xeak'];
@@ -1841,7 +1851,9 @@ class memberController extends member
 
 		if($do_auto_login)
 		{
+			$this->is_autologin = TRUE;
 			$output = $this->doLogin($user_id);
+			$this->is_autologin = FALSE;
 		}
 		else
 		{
@@ -1938,6 +1950,17 @@ class memberController extends member
 		}
 		// Notify if denied_date is less than the current time
 		if($this->memberInfo->limit_date && substr($this->memberInfo->limit_date,0,8) >= date("Ymd")) return new BaseObject(-9,sprintf(Context::getLang('msg_user_limited'),zdate($this->memberInfo->limit_date,"Y-m-d")));
+
+		// Issue a new session ID, so that an ID known to someone else before the login does not become a logged-in one
+		// SSO shares the ID between the domains, so it has to keep the ID. A command line script has no browser session
+		// An auto-login keeps the ID as well. A late one would otherwise take the browser back after a logout or an account switch
+		// Other handlers than the files, such as the DB sessions, may have no lock to put a repeated login and a logout in order
+		if(PHP_SAPI != 'cli' && !$this->is_autologin && Context::getDBInfo()->use_sso != 'Y' && ini_get('session.save_handler') == 'files')
+		{
+			// Do not log in with the old ID if it fails
+			if(!$this->_renewSession()) return new BaseObject(-1, 'msg_error_occured');
+		}
+
 		// Update the latest login time
 		$args->member_srl = $this->memberInfo->member_srl;
 		$output = executeQuery('member.updateLastLogin', $args);
@@ -2014,6 +2037,82 @@ class memberController extends member
 		$this->setSessionInfo();
 
 		return $output;
+	}
+
+	/**
+	 * Continue in a session with a new ID
+	 *
+	 * Requests sent before the response of the login arrives still have the old ID. For a minute the old session keeps
+	 * its values without the login. The same member who logs in with it again joins the session made first,
+	 * so that the browser does not lose the values stored there. If the member has logged out there, or another member has
+	 * logged in, this login was sent before that and fails.
+	 *
+	 * @return bool
+	 */
+	private function _renewSession()
+	{
+		if(headers_sent($file, $line))
+		{
+			error_log(sprintf('XE cannot log in because the output has started at %s:%d', $file, $line));
+			return false;
+		}
+
+		$old_id = session_id();
+		$member_srl = $this->memberInfo->member_srl;
+
+		// The same member has logged in with this ID before
+		$is_recent = isset($_SESSION['session_renewed']);
+		$renewed = $is_recent ? $_SESSION['session_renewed'] : $_SESSION['session_expired'];
+		if($renewed && $renewed['member_srl'] == $member_srl && $renewed['time'] > $_SERVER['REQUEST_TIME'] - 600)
+		{
+			$cookies = preg_grep('/^Set-Cookie:/i', headers_list());
+			// A login that stopped before it was stored is not a logout
+			$is_kept = $this->_openSession($renewed['id']) && ($_SESSION['member_srl'] == $member_srl || $_SESSION['session_login'] == $member_srl);
+			if($is_kept && $is_recent) return true;
+
+			$this->_openSession($old_id);
+			// The browser may already use another session, so do not send the ID of either session
+			header_remove('Set-Cookie');
+			foreach($cookies as $cookie) header($cookie, false);
+			if(!$is_kept) return false;
+		}
+
+		unset($_SESSION['session_renewed'], $_SESSION['session_expired'], $_SESSION['session_login']);
+		$values = $_SESSION;
+		$oPassword = new Password();
+		$new_id = $oPassword->createSecureSalt(32, 'hex');
+
+		// Context::init() empties the old session when a minute has passed
+		unset($_SESSION['is_logged'], $_SESSION['member_srl'], $_SESSION['is_admin']);
+		$_SESSION['session_renewed'] = array('id' => $new_id, 'member_srl' => $member_srl, 'time' => $_SERVER['REQUEST_TIME']);
+		if(!$this->_openSession($new_id))
+		{
+			// Open the old session again, which has no login now, to keep the error message
+			$this->_openSession($old_id);
+			unset($_SESSION['session_renewed']);
+			return false;
+		}
+		if(session_id() === $old_id) return false;
+
+		$_SESSION = $values;
+		$_SESSION['session_login'] = $member_srl;
+		return $this->_openSession($new_id);
+	}
+
+	/**
+	 * Close the current session and open another one
+	 *
+	 * @param string $id
+	 *
+	 * @return bool
+	 */
+	private function _openSession($id)
+	{
+		session_write_close();
+		// PHP would replace an ID made here in the strict mode
+		ini_set('session.use_strict_mode', 0);
+		session_id($id);
+		return session_start();
 	}
 
 	/**
@@ -2645,7 +2744,12 @@ class memberController extends member
 			$_SESSION[$key] = '';
 		}
 
+		// Store the empty values first. A login that is waiting for this session would read the old ones even after it is removed
+		session_write_close();
+		ini_set('session.use_cookies', 0);
+		session_start();
 		session_destroy();
+		ini_restore('session.use_cookies');
 		setcookie(session_name(), '', $_SERVER['REQUEST_TIME']-42000);
 		setcookie('sso','',$_SERVER['REQUEST_TIME']-42000);
 		setcookie('xeak','',$_SERVER['REQUEST_TIME']-42000);
