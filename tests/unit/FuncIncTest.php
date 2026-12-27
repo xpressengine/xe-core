@@ -58,6 +58,19 @@ class FuncIncTest extends \Codeception\TestCase\Test
             array(
                 "<img src=\"?pam=act&a\nct  =\r\n\tdispLayoutPreview\" alt=\"dummy\" />",
                 '<img alt="dummy" />'
+            ),
+            // an entity written as text stays text
+            array(
+                '<img src="a.jpg" alt="&amp;#62;&amp;#60;img src=\'b.jpg\' editor_component=\'image_link\'&amp;#62;" />',
+                '<img src="a.jpg" alt="&amp;#62;&amp;#60;img src=\'b.jpg\' editor_component=\'image_link\'&amp;#62;" />'
+            ),
+            array(
+                '<a href="&amp;#X6A;avascript:alert(1)">a</a>',
+                '<a href="&amp;#X6A;avascript:alert(1)">a</a>'
+            ),
+            array(
+                '<p title="A &amp; B">&amp;lt;b&amp;gt; &lt;b&gt; &amp;nbsp;</p>',
+                '<p title="A &amp; B">&amp;lt;b&amp;gt; &lt;b&gt; &amp;nbsp;</p>'
             )
         );
     }
