@@ -44,6 +44,8 @@ class TrashRestore
 	private $state = array('phase' => 'before', 'now' => '', 'done' => array(), 'unsure' => array(), 'object' => NULL);
 	/** @var bool TRUE if nobody can tell whether an earlier request has ended */
 	private $is_owner_unknown = FALSE;
+	/** @var array|null $state as it was before take() has marked the item */
+	private $previous;
 	/** @var string[] What the triggers have returned in this request */
 	private $errors = array();
 
@@ -159,10 +161,34 @@ class TrashRestore
 		}
 		if($is_locked) return new BaseObject();
 
+		$this->previous = $this->state;
 		$this->reset();
 		$this->state['now'] = 'empty';
 		$this->state['is_emptied'] = TRUE;
 		return $this->_save();
+	}
+
+	/**
+	 * Give the item back as it was before take(), because nothing has been removed
+	 * @return void
+	 */
+	function release()
+	{
+		$this->state = $this->previous;
+		$this->_save(TRUE);
+	}
+
+	/**
+	 * @return bool TRUE unless it is certain that no other request is emptying the item, or has just done it
+	 */
+	function isBeingEmptied()
+	{
+		if($this->state['now'] !== 'empty') return FALSE;
+		if($this->is_owner_unknown || $this->_isInUse()) return TRUE;
+
+		// The other request has ended. It was interrupted only if it has left the item as it was
+		$output = $this->_read();
+		return !$output->toBool() || $output->get('stored') !== $this->stored;
 	}
 
 	/**

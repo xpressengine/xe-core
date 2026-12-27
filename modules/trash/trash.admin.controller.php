@@ -114,9 +114,11 @@ class trashAdminController extends trash
 			$count = 0;
 			$errors = array();
 			$is_locked = TrashRestore::canLock();
+			$oCopies = new TrashCopies();
+			if(!$oCopies->load()->toBool()) return new BaseObject(-1, 'fail_empty');
 			foreach($output->data as $oTrashVO)
 			{
-				$output2 = $this->emptyItem($oTrashVO, $is_locked);
+				$output2 = $this->emptyItem($oTrashVO, $oCopies, $is_locked);
 				if($output2->toBool())
 				{
 					$count++;
@@ -132,12 +134,13 @@ class trashAdminController extends trash
 	}
 
 	/**
-	 * Remove an item with its data. No other request can restore it meanwhile
+	 * Remove an item with its data, but keep the data if the post or the comment still needs it. No other request can restore the item meanwhile
 	 * @param TrashVO $oTrashVO
+	 * @param TrashCopies $oCopies
 	 * @param bool $is_locked See TrashRestore::canLock()
 	 * @return BaseObject
 	 */
-	private function emptyItem($oTrashVO, $is_locked)
+	private function emptyItem($oTrashVO, $oCopies, $is_locked)
 	{
 		//class file check
 		$classPath = ModuleHandler::getModulePath($oTrashVO->getOriginModule());
@@ -150,21 +153,31 @@ class trashAdminController extends trash
 		$oAdminController = getAdminController($oTrashVO->getOriginModule());
 		if(!method_exists($oAdminController, 'emptyTrash')) return new BaseObject(-1, 'not exist restore method in module class file');
 
+		$trash_srl = $oTrashVO->getTrashSrl();
 		$db = DB::getInstance();
 		$level = $db->getTransactionLevel();
 		// Without locks the record has to be stored before anything is removed
 		if($is_locked) $this->beginNested($db);
 		$oItem = new TrashRestore();
-		$output = $this->takeItem($oItem, $oTrashVO->getTrashSrl(), 'empty', $is_locked);
+		$output = $is_locked ? $oCopies->lock($trash_srl) : new BaseObject();
+		if($output->toBool()) $output = $this->takeItem($oItem, $trash_srl, 'empty', $is_locked);
+		else $output = new BaseObject(-1, 'fail_empty');
+		if($output->toBool())
+		{
+			$output = $oCopies->check($trash_srl, $oItem, $is_locked);
+			// Nothing has been removed yet
+			if(!$output->toBool() && !$is_locked) $oItem->release();
+		}
 		if(!$output->toBool())
 		{
 			$this->rollbackTo($db, $level);
 			$output->add('is_unsure', TRUE);
 			return $output;
 		}
+		$is_shared = $output->get('is_shared');
 		if(!$is_locked) $this->beginNested($db);
 
-		$output = $oAdminController->emptyTrash($oItem->getSource());
+		$output = $is_shared ? new BaseObject() : $oAdminController->emptyTrash($oItem->getSource());
 		if($output->toBool() && $db->getTransactionLevel() !== $level + 2) $output = new BaseObject(-1, 'fail_empty');
 		if($output->toBool() && $is_locked) $output = $oItem->delete();
 		if(!$output->toBool())

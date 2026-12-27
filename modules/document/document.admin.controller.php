@@ -986,7 +986,10 @@ class documentAdminController extends document
 
 		$oDocumentController = getController('document');
 		$output = $oDocumentController->deleteDocument($oDocument->get('document_srl'), true, true, $oDocument);
-		return $output;
+		if(!$output->toBool()) return $output;
+
+		// This can be an old copy of a post which was moved to another module after that
+		return executeQuery('document.deleteExtraVarsOfDocument', $args);
 	}
 }
 /* End of file document.admin.controller.php */

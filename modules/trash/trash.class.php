@@ -2,6 +2,7 @@
 /* Copyright (C) XEHub <https://www.xehub.io> */
 require_once(_XE_PATH_.'modules/trash/model/TrashVO.php');
 require_once(_XE_PATH_.'modules/trash/model/TrashRestore.php');
+require_once(_XE_PATH_.'modules/trash/model/TrashCopies.php');
 
 /**
  * trash class
