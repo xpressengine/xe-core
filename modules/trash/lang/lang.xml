@@ -115,9 +115,9 @@
 		<value xml:lang="jp"><![CDATA[復元しましたが、「%s」の処理が終わったかどうか分からないため、ゴミ箱のコピーを残しました。ポイントや通知など、この処理の結果を確認し、抜けていれば直接直してください。その後、ゴミ箱のコピーを削除してください。復元した内容は消えません。]]></value>
 	</item>
 	<item name="msg_restore_taken">
-		<value xml:lang="ko"><![CDATA[다른 요청이 같은 항목을 복원하고 있어 멈췄습니다. 휴지통을 새로 열어 확인해 주세요.]]></value>
-		<value xml:lang="en"><![CDATA[Stopped because another request is restoring the same item. Please open the trash again and check.]]></value>
-		<value xml:lang="jp"><![CDATA[別のリクエストが同じ項目を復元しているため、中止しました。ゴミ箱を開き直して確認してください。]]></value>
+		<value xml:lang="ko"><![CDATA[다른 요청이 같은 항목을 이미 처리했거나 처리하고 있어 멈췄습니다. 휴지통을 새로 열어 확인해 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[Stopped because another request has restored or emptied the same item, or is still working on it. Please open the trash again and check.]]></value>
+		<value xml:lang="jp"><![CDATA[別のリクエストが同じ項目をすでに処理したか、処理しているため、中止しました。ゴミ箱を開き直して確認してください。]]></value>
 	</item>
 	<item name="msg_restored_partly">
 		<value xml:lang="ko"><![CDATA[%d개 중 %d개의 복원을 마쳤습니다.]]></value>
@@ -128,6 +128,41 @@
 		<value xml:lang="ko"><![CDATA[이미 끝난 처리와 휴지통의 사본은 그대로 있습니다. 다시 복원하면 남은 처리부터 이어서 합니다.]]></value>
 		<value xml:lang="en"><![CDATA[What is already done and the copy in the trash stay as they are. If you restore the item again, it goes on with the rest.]]></value>
 		<value xml:lang="jp"><![CDATA[すでに終わった処理とゴミ箱のコピーはそのまま残っています。もう一度復元すると、残りの処理から続けます。]]></value>
+	</item>
+	<item name="msg_emptied_partly">
+		<value xml:lang="ko"><![CDATA[%d개 중 %d개를 비웠습니다.]]></value>
+		<value xml:lang="en"><![CDATA[%2$d of %1$d items have been emptied.]]></value>
+		<value xml:lang="jp"><![CDATA[%d件のうち%d件を空にしました。]]></value>
+	</item>
+	<item name="msg_empty_unfinished">
+		<value xml:lang="ko"><![CDATA[지난 비우기가 도중에 끊겼거나, 다른 요청이 아직 비우고 있는 항목이 있습니다. 잠시 뒤 다시 비우면 남은 것을 마저 지웁니다.]]></value>
+		<value xml:lang="en"><![CDATA[For some items, the last emptying was interrupted, or another request is still emptying them. If you empty them again in a while, the rest will be deleted.]]></value>
+		<value xml:lang="jp"><![CDATA[前回の処理が途中で止まったか、別のリクエストがまだ空にしている項目があります。しばらくしてからもう一度空にすると、残りを削除します。]]></value>
+	</item>
+	<item name="msg_trash_in_use">
+		<value xml:lang="ko"><![CDATA[다른 요청이 아직 복원하거나 비우고 있는 항목이 있습니다. 끝난 뒤 휴지통을 새로 열어 확인해 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[Another request is still restoring or emptying some items. Please open the trash again after it has finished.]]></value>
+		<value xml:lang="jp"><![CDATA[別のリクエストがまだ復元しているか、空にしている項目があります。終わってからゴミ箱を開き直して確認してください。]]></value>
+	</item>
+	<item name="msg_empty_unrestored">
+		<value xml:lang="ko"><![CDATA[복원하다 멈춘 항목이 있어 그 항목은 비우지 않았습니다. 글이나 댓글이 이미 원래 자리에 저장됐을 수 있습니다. 다시 복원하면 나머지를 이어서 끝냅니다. 필요 없으면 원래 자리에서 지운 뒤 다시 비워 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[Some items were not emptied because their restore was interrupted, and the post or comment may already be back in its original place. If you restore them again, it goes on with the rest. If you do not need them, delete them there and empty the trash again.]]></value>
+		<value xml:lang="jp"><![CDATA[復元の途中で止まった項目があるため、その項目は空にしませんでした。投稿やコメントがすでに元の場所に保存されている可能性があります。もう一度復元すると、残りの処理から続けます。不要な場合は、元の場所で削除してから、もう一度空にしてください。]]></value>
+	</item>
+	<item name="msg_empty_restoring">
+		<value xml:lang="ko"><![CDATA[복원하다 멈춘 항목이 있습니다. 그래도 휴지통에서 지우려면 다시 비워 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[The restore of some items has stopped halfway. If you still want to delete the items in the trash, empty them again.]]></value>
+		<value xml:lang="jp"><![CDATA[復元の途中で止まった項目があります。それでもゴミ箱から削除する場合は、もう一度空にしてください。]]></value>
+	</item>
+	<item name="msg_restore_emptied">
+		<value xml:lang="ko"><![CDATA[비우기를 시작한 항목이라 복원하지 않았습니다. 댓글이나 첨부가 이미 지워졌을 수 있습니다. 다른 요청이 아직 비우고 있으면 곧 휴지통에서 없어집니다. 도중에 멈춘 것이면 다시 비워서 마저 지울 수 있습니다. 남은 것만이라도 되살리려면 최고 관리자가 휴지통에서 이 항목을 열고 '남은 내용 복원'을 눌러야 합니다.]]></value>
+		<value xml:lang="en"><![CDATA[The item was not restored because its emptying has begun. Its comments or attachments may already be gone. If another request is still emptying it, it will soon disappear from the trash. If the emptying was interrupted, you can empty it again to delete the rest. To bring back what is left, a super admin has to open the item in the trash and click 'Restore what is left'.]]></value>
+		<value xml:lang="jp"><![CDATA[この項目は空にする処理が始まっているため、復元しませんでした。コメントや添付ファイルがすでに削除されている可能性があります。別のリクエストがまだ処理している場合は、まもなくゴミ箱から消えます。途中で止まった場合は、もう一度空にすると残りを削除できます。残っている内容だけでも復元するには、最高管理者がゴミ箱でこの項目を開き、「残りの内容を復元」を押す必要があります。]]></value>
+	</item>
+	<item name="cmd_restore_left">
+		<value xml:lang="ko"><![CDATA[남은 내용 복원]]></value>
+		<value xml:lang="en"><![CDATA[Restore what is left]]></value>
+		<value xml:lang="jp"><![CDATA[残りの内容を復元]]></value>
 	</item>
 	<item name="origin_module_type">
 		<value xml:lang="ko"><![CDATA[타입]]></value>

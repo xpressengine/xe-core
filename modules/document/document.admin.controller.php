@@ -886,9 +886,10 @@ class documentAdminController extends document
 	 * Restore document from trash module, called by trash module
 	 * This method is passived
 	 * @param object|array $originObject
+	 * @param bool $is_resumed TRUE if an earlier restore was interrupted and may have written the document
 	 * @return object
 	 */
-	function restoreTrash($originObject)
+	function restoreTrash($originObject, $is_resumed = FALSE)
 	{
 		if(is_array($originObject)) $originObject = (object)$originObject;
 
@@ -900,7 +901,29 @@ class documentAdminController extends document
 
 		// Trash contains the saved document fields, including the original guest hash.
 		if(!empty($originObject->password)) $originObject->password_is_hashed = true;
-		$output = $oDocumentController->insertDocument($originObject, false, true, false);
+		$is_written = FALSE;
+		if($is_resumed)
+		{
+			$args = new stdClass();
+			$args->document_srl = $originObject->document_srl;
+			$output = $oDB->executeQuery('document.getDocument', $args, array('document_srl', 'module_srl', 'category_srl', 'last_update'), 'master_for_update');
+			if(!$output->toBool())
+			{
+				$oDB->rollback();
+				return $output;
+			}
+			$is_written = !empty($output->data);
+			if($is_written)
+			{
+				// insertDocument() writes the counts after the post
+				require_once _XE_PATH_ . 'modules/comment/comment.class.php';
+				$written = $output->data;
+				$written->comment_count = comment::countForLockedDocument($written);
+				$output = isset($written->comment_count) ? executeQuery('document.updateCommentCount', $written) : new BaseObject(-1, 'msg_invalid_request');
+				if($output->toBool() && $written->category_srl) $oDocumentController->updateCategoryCount($written->module_srl, $written->category_srl);
+			}
+		}
+		if(!$is_written) $output = $oDocumentController->insertDocument($originObject, false, true, false);
 		if(!$output->toBool())
 		{
 			$oDB->rollback();
@@ -910,10 +933,11 @@ class documentAdminController extends document
 		//FILE restore
 		$oDocument = $oDocumentModel->getDocument($originObject->document_srl);
 		// If the post was not temorarily saved, set the attachment's status to be valid
-		if($oDocument->hasUploadedFiles() && $originObject->member_srl != $originObject->module_srl)
+		// A slave may not have a post yet which was written just before the interruption
+		if(($is_written || $oDocument->hasUploadedFiles()) && $originObject->member_srl != $originObject->module_srl)
 		{
 			$args = new stdClass();
-			$args->upload_target_srl = $oDocument->document_srl;
+			$args->upload_target_srl = $originObject->document_srl;
 			$args->isvalid = 'Y';
 			$output = executeQuery('file.updateFileValid', $args);
 			if(!$output->toBool())

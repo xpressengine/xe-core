@@ -1,6 +1,7 @@
 <?php
 /* Copyright (C) XEHub <https://www.xehub.io> */
 require_once(_XE_PATH_.'modules/trash/model/TrashVO.php');
+require_once(_XE_PATH_.'modules/trash/model/TrashRestore.php');
 
 /**
  * trash class

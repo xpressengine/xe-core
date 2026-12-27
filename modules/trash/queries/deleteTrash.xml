@@ -5,5 +5,6 @@
     <conditions>
         <condition operation="equal" column="trash_srl" var="trashSrl" filter="number" />
         <condition operation="in" column="trash_srl" var="trashSrls" filter="number" />
+        <condition operation="like_prefix" column="serialized_object" var="storedHead" pipe="and" />
     </conditions>
 </query>

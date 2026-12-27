@@ -1172,6 +1172,24 @@ class DB
 	}
 
 	/**
+	 * Hold a name until the connection to the master ends, so that other requests can see whether this one is still working
+	 * @return string The same name for the whole request. Empty if the database cannot do it
+	 */
+	function holdName()
+	{
+		return '';
+	}
+
+	/**
+	 * @param string $name See holdName()
+	 * @return boolean FALSE only if it is certain that no other connection holds the name
+	 */
+	function isHeldByOther($name)
+	{
+		return TRUE;
+	}
+
+	/**
 	 * DB transaction rollback
 	 * this method is protected
 	 * @return boolean

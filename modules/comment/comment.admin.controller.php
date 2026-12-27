@@ -554,6 +554,7 @@ class commentAdminController extends comment
 		$output = $oRestore->load($trash_srl);
 		if(!$output->toBool()) return $output;
 		$origin = $oRestore->getOrigin();
+		if(!isset($origin->comment_srl)) return new BaseObject(-1, 'fail_restore');
 
 		$written = $this->_getCommentOnMaster($origin->comment_srl);
 		if(!$written->toBool()) return $oRestore->createError($written);
