@@ -1,0 +1,35 @@
+<query id="getCommentList" action="select">
+    <tables>
+        <table name="comments" alias="comments" />
+        <table name="documents" alias="documents" type="left join">
+            <conditions>
+                <condition operation="equal" column="comments.document_srl" default="documents.document_srl" />
+            </conditions>
+        </table>
+    </tables>
+    <columns>
+        <column name="comments.*" />
+    </columns>
+    <conditions>
+        <condition operation="in" column="comments.module_srl" var="module_srl" />
+        <condition operation="notin" column="comments.module_srl" var="exclude_module_srl" pipe="and" />
+        <condition operation="notequal" column="comments.document_srl" default="0" pipe="and" />
+        <condition operation="equal" column="comments.is_secret" default="N" pipe="and" />
+        <condition operation="equal" column="comments.status" default="1" pipe="and" />
+        <condition operation="like" column="comments.content" var="search_keyword" pipe="and" />
+        <group pipe="and">
+            <condition operation="equal" column="comments.document_srl" default="0" />
+            <condition operation="equal" column="documents.status" default="PUBLIC" pipe="or" />
+        </group>
+        <group pipe="and">
+            <condition operation="equal" column="comments.document_srl" default="0" />
+            <condition operation="notin" column="documents.module_srl" var="hidden_module_srl" notnull="notnull" pipe="or" />
+        </group>
+    </conditions>
+    <navigation>
+        <index var="sort_index" default="comment_srl" order="desc" />
+        <list_count var="list_count" default="20" />
+        <page_count var="page_count" default="10" />
+        <page var="page" default="1" />
+    </navigation>
+</query>

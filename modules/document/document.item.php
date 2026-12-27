@@ -206,6 +206,36 @@ class documentItem extends BaseObject
 	}
 
 	/**
+	 * Check whether the board of this document shows it to the current user in the list.
+	 * The title may be shown then, but the content only if isReadable() is true.
+	 * A partially loaded document needs module_srl, member_srl and is_notice.
+	 *
+	 * @param object $grant Grants of the current user on the module of this document, if they are already known
+	 * @param bool $consultation Whether the consultation function limits the current user, if it is already known
+	 * @return bool
+	 */
+	function isListable($grant = null, $consultation = null)
+	{
+		if(!$this->isExists()) return false;
+
+		$module = $this->_getModuleForReading($grant === null);
+		if(!$module) return false;
+		$module_grant = $grant === null ? $module->grant : $grant;
+
+		// Not every module declares the list grant
+		if(empty($module_grant->access) || (isset($module->grant_info->list) && empty($module_grant->list))) return false;
+
+		// The consultation function shows a member only notices and own documents. A guest cannot use the board
+		$logged_info = Context::get('logged_info');
+		if($consultation === null)
+		{
+			$consultation = $module->consultation && empty($module_grant->manager) && empty($module_grant->consultation_read);
+			if($consultation && empty($logged_info->member_srl)) return false;
+		}
+		return !$consultation || $this->isNotice() || abs($this->get('member_srl')) == $logged_info->member_srl;
+	}
+
+	/**
 	 * Check whether the current user can open this document in the site and module it belongs to.
 	 * The content of a secret document may still be hidden. Use isReadable() before showing the content.
 	 * A partially loaded document needs module_srl, member_srl, status and is_notice.
@@ -216,24 +246,12 @@ class documentItem extends BaseObject
 	 */
 	function isViewable($grant = null, $consultation = null)
 	{
-		if(!$this->isExists()) return false;
+		if(!$this->isListable($grant, $consultation)) return false;
 
 		$module = $this->_getModuleForReading($grant === null);
-		if(!$module) return false;
 		$module_grant = $grant === null ? $module->grant : $grant;
 
-		// Not every module declares the list and view grants
-		if(empty($module_grant->access) || (isset($module->grant_info->list) && empty($module_grant->list))) return false;
-
-		// The consultation function shows a member only notices and own documents. A guest cannot use the board
-		$logged_info = Context::get('logged_info');
-		if($consultation === null)
-		{
-			$consultation = $module->consultation && empty($module_grant->manager) && empty($module_grant->consultation_read);
-			if($consultation && empty($logged_info->member_srl)) return false;
-		}
-		if($consultation && !$this->isNotice() && abs($this->get('member_srl')) != $logged_info->member_srl) return false;
-
+		// Not every module declares the view grant
 		$is_open = !isset($module->grant_info->view) || !empty($module_grant->view);
 		if($is_open && $this->getStatus() != 'TEMP') return true;
 
