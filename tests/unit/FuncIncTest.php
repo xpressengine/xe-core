@@ -71,6 +71,50 @@ class FuncIncTest extends \Codeception\TestCase\Test
             array(
                 '<p title="A &amp; B">&amp;lt;b&amp;gt; &lt;b&gt; &amp;nbsp;</p>',
                 '<p title="A &amp; B">&amp;lt;b&amp;gt; &lt;b&gt; &amp;nbsp;</p>'
+            ),
+            array(
+                '<img src="a.jpg" alt="a" editor_component="image_link" title="&amp;#62;&amp;#60;img src=b.jpg&amp;#62;" />',
+                '<img src="a.jpg" alt="a" editor_component="image_link" title="&amp;#62;&amp;#60;img src=b.jpg&amp;#62;" />'
+            ),
+            // editor components
+            array(
+                '<img src="a.jpg" alt="a" editor_component="image_link" data-file-srl="1" link_url="https://example.com/?a=1&amp;b=2" open_window="Y" margin="5" />',
+                '<img src="a.jpg" alt="a" editor_component="image_link" data-file-srl="1" link_url="https://example.com/?a=1&amp;b=2" open_window="Y" margin="5" />'
+            ),
+            array(
+                '<img src="a.gif" alt="a" editor_component="image_gallery" gallery_style="list" gallery_align="left" border_thickness="1" border_color="ff0000" bg_color="00ff00" images_list="files/a.jpg files/b.jpg" />',
+                '<img src="a.gif" alt="a" editor_component="image_gallery" gallery_style="list" gallery_align="left" border_thickness="1" border_color="ff0000" bg_color="00ff00" images_list="files/a.jpg files/b.jpg" />'
+            ),
+            array(
+                '<img src="a.gif" alt="a" editor_component="poll_maker" poll_srl="12" skin="default" />',
+                '<img src="a.gif" alt="a" editor_component="poll_maker" poll_srl="12" skin="default" />'
+            ),
+            // names which are not in the list of the components
+            array(
+                '<img src="a.jpg" alt="a" editor_component="image_link" onclick="a()" OnError="a()" ng-init="a()" V-HTML="a" id="a" zz_key="a" widget="content" />',
+                '<img src="a.jpg" alt="a" editor_component="image_link" />'
+            ),
+            array(
+                '<div editor_component="not_installed" onclick="a()" zz_key="a">text</div>',
+                '<div editor_component="not_installed">text</div>'
+            ),
+            // link_url is checked like href
+            array(
+                '<div editor_component="image_link" link_url="javascript:alert(1)">text</div>',
+                '<div editor_component="image_link">text</div>'
+            ),
+            array(
+                '<img src="a.jpg" alt="a" editor_component="image_link" LINK_URL="Java&#x09;Script&#58;alert(1)" />',
+                '<img src="a.jpg" alt="a" editor_component="image_link" />'
+            ),
+            array(
+                '<div editor_component="image_link" link_url="index.php?mid=a&amp;act=dispLayoutPreview">text</div>',
+                '<div editor_component="image_link">text</div>'
+            ),
+            // issue #2278, #2236
+            array(
+                '<a href="https://example.com/">a</a><iframe src="https://www.youtube.com/embed/a" allowfullscreen=""></iframe>',
+                '<a href="https://example.com/" rel="nofollow">a</a><iframe src="https://www.youtube.com/embed/a" allowfullscreen=""></iframe>'
             )
         );
     }

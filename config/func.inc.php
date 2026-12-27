@@ -1107,9 +1107,7 @@ function purifierHtml(&$content)
 
 	// @see https://github.com/xpressengine/xe-core/issues/2278
 	$logged_info = Context::get('logged_info');
-	if($logged_info->is_admin !== 'Y') {
-		$oPurifier->setConfig('HTML.Nofollow', true);
-	}
+	$oPurifier->setConfig('HTML.Nofollow', !$logged_info || $logged_info->is_admin !== 'Y');
 
 	$oPurifier->purify($content);
 }
@@ -1135,7 +1133,7 @@ function removeHackTag($content)
 	 * Remove codes to abuse the admin session in src by tags of imaages and video postings
 	 * - Issue reported by Sangwon Kim
 	 */
-	$content = preg_replace_callback('@<(/?)([a-z]+[0-9]?)((?>"[^"]*"|\'[^\']*\'|[^>])*?\b(?:on[a-z]+|data|style|background|href|(?:dyn|low)?src)\s*=[\s\S]*?)(/?)($|>|<)@i', 'removeSrcHack', $content);
+	$content = preg_replace_callback('@<(/?)([a-z]+[0-9]?)((?>"[^"]*"|\'[^\']*\'|[^>])*?\b(?:on[a-z]+|data|style|background|href|link_url|(?:dyn|low)?src)\s*=[\s\S]*?)(/?)($|>|<)@i', 'removeSrcHack', $content);
 
 	$content = checkXmpTag($content);
 	$content = blockWidgetCode($content);
@@ -1239,7 +1237,7 @@ function removeSrcHack($match)
 		}
 	}
 
-	$filter_arrts = array('style', 'src', 'href');
+	$filter_arrts = array('style', 'src', 'href', 'link_url');
 
 	if($tag === 'object') array_push($filter_arrts, 'data');
 	if($tag === 'param') array_push($filter_arrts, 'value');
