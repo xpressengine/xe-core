@@ -359,6 +359,21 @@ class autoinstallAdminView extends autoinstall
 
 		$oAdminModel = getAdminModel('autoinstall');
 		$package = $oAdminModel->getInstallInfo($package_srl);
+		if(!$package)
+		{
+			return $this->stop('msg_install_info_unavailable');
+		}
+
+		// A retry must submit the dependencies shown on the refreshed form.
+		if(Context::get('XE_VALIDATOR_ID') === 'modules/autoinstall/tpl/install/1')
+		{
+			$fields = Context::get('INPUT_ERROR');
+			if(is_array($fields))
+			{
+				unset($fields['package_srl']);
+				Context::set('INPUT_ERROR', $fields);
+			}
+		}
 
 		Context::set("package", $package);
 		Context::set('contain_core', $package->contain_core);

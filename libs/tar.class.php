@@ -73,6 +73,8 @@ class tar {
     var $directories;
     var $numFiles;
     var $numDirectories;
+	// The installer checks this separately from openTAR()'s legacy return value.
+	var $hasEndMarker = false;
 
 
     // Class Constructor -- Does nothing...
@@ -115,9 +117,18 @@ class tar {
         $main_offset = 0;
 		$flag_longlink = false;
         while($main_offset < $tar_length) {
-            // If we read a block of 512 nulls, we are at the end of the archive
-            if(substr($this->tar_file,$main_offset,512) == str_repeat(chr(0),512))
-                break;
+			if($tar_length - $main_offset < 512)
+			{
+				return false;
+			}
+
+			// XE's writer emits one zero block. Only a header can end the archive.
+			if(substr($this->tar_file, $main_offset, 512) === str_repeat(chr(0), 512))
+			{
+				$this->hasEndMarker = !$flag_longlink && $tar_length % 512 == 0
+					&& strspn($this->tar_file, chr(0), $main_offset) == $tar_length - $main_offset;
+				break;
+			}
 
             // Parse file name
             $file_name      = $this->__parseNullPaddedString(substr($this->tar_file,$main_offset,100));
@@ -358,6 +369,7 @@ class tar {
 
     // Open a TAR file
     function openTAR($filename) {
+		$this->hasEndMarker = false;
         // Clear any values from previous tar archives
         unset($this->filename);
         unset($this->isGzipped);

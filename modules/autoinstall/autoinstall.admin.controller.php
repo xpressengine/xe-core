@@ -272,7 +272,18 @@ class autoinstallAdminController extends autoinstall
 		$package_srls = Context::get('package_srl');
 		$oModel = getModel('autoinstall');
 		$oAdminModel = getAdminModel('autoinstall');
+		// Resolve every requested package before installing the first one.
 		$packages = explode(',', $package_srls);
+		$selected = array();
+		foreach($packages as $package_srl)
+		{
+			$package = $oModel->getPackage($package_srl);
+			if(!$package || (string)$package->package_srl !== (string)$package_srl || trim($package->path) === '')
+			{
+				return new BaseObject(-1, 'msg_install_info_unavailable');
+			}
+			$selected[$package_srl] = $package;
+		}
 		$ftp_info = Context::getFTPInfo();
 		if(!$_SESSION['ftp_password'])
 		{
@@ -283,10 +294,10 @@ class autoinstallAdminController extends autoinstall
 			$ftp_password = $_SESSION['ftp_password'];
 		}
 
-		$isSftpSupported = function_exists(ssh2_sftp);
+		$isSftpSupported = function_exists('ssh2_sftp');
 		foreach($packages as $package_srl)
 		{
-			$package = $oModel->getPackage($package_srl);
+			$package = $selected[$package_srl];
 			if($oAdminModel->checkUseDirectModuleInstall($package)->toBool())
 			{
 				$oModuleInstaller = new DirectModuleInstaller($package);
@@ -295,7 +306,7 @@ class autoinstallAdminController extends autoinstall
 			{
 				$oModuleInstaller = new SFTPModuleInstaller($package);
 			}
-			else if(function_exists(ftp_connect))
+			else if(function_exists('ftp_connect'))
 			{
 				$oModuleInstaller = new PHPFTPModuleInstaller($package);
 			}
@@ -497,7 +508,7 @@ class autoinstallAdminController extends autoinstall
 		}
 		$ftp_info = Context::getFTPInfo();
 
-		$isSftpSupported = function_exists(ssh2_sftp);
+		$isSftpSupported = function_exists('ssh2_sftp');
 		if($oAdminModel->checkUseDirectModuleInstall($package)->toBool())
 		{
 			$oModuleInstaller = new DirectModuleInstaller($package);

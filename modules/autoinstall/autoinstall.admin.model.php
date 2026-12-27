@@ -166,6 +166,10 @@ class autoinstallAdminModel extends autoinstall
 	{
 		$oAdminModel = getAdminModel('autoinstall');
 		$package = $oAdminModel->getInstallInfo(Context::get('package_srl'));
+		if(!$package)
+		{
+			return new BaseObject(-1, 'msg_install_info_unavailable');
+		}
 		
 		$is_authed = 0;
 		$output = $oAdminModel->checkUseDirectModuleInstall($package);
@@ -254,10 +258,23 @@ class autoinstallAdminModel extends autoinstall
 	}
 
 	/**
+	 * Check fields used to select a package or one of its dependencies.
+	 *
+	 * @param Xml_Node_ $item Installation information
+	 * @return bool
+	 */
+	private function hasInstallFields($item)
+	{
+		return isset($item->package_srl->body, $item->version->body, $item->path->body)
+			&& preg_match('/^[1-9][0-9]*$/D', $item->package_srl->body)
+			&& trim($item->version->body) !== '' && trim($item->path->body) !== '';
+	}
+
+	/**
 	 * Get install info
 	 *
 	 * @param int $packageSrl Package sequence to get info
-	 * @return stdClass install info
+	 * @return stdClass|null Installation details, or null if unavailable
 	 */
 	public function getInstallInfo($packageSrl)
 	{
@@ -267,9 +284,15 @@ class autoinstallAdminModel extends autoinstall
 		$oModel = getModel('autoinstall');
 
 		$targetpackages = array();
-		if($xmlDoc)
+		$package = NULL;
+		if(isset($xmlDoc->response->error->body, $xmlDoc->response->package)
+			&& trim($xmlDoc->response->error->body) === '0')
 		{
 			$xmlPackage = $xmlDoc->response->package;
+			if(!$this->hasInstallFields($xmlPackage) || (string)$xmlPackage->package_srl->body !== (string)$packageSrl)
+			{
+				return NULL;
+			}
 			$package = new stdClass();
 			$package->package_srl = $xmlPackage->package_srl->body;
 			$package->title = $xmlPackage->title->body;
@@ -278,6 +301,10 @@ class autoinstallAdminModel extends autoinstall
 			$package->path = $xmlPackage->path->body;
 			if($xmlPackage->depends)
 			{
+				if(!isset($xmlPackage->depends->item))
+				{
+					return NULL;
+				}
 				if(!is_array($xmlPackage->depends->item))
 				{
 					$xmlPackage->depends->item = array($xmlPackage->depends->item);
@@ -286,6 +313,10 @@ class autoinstallAdminModel extends autoinstall
 				$package->depends = array();
 				foreach($xmlPackage->depends->item as $item)
 				{
+					if(!$this->hasInstallFields($item))
+					{
+						return NULL;
+					}
 					$dep_item = new stdClass();
 					$dep_item->package_srl = $item->package_srl->body;
 					$dep_item->title = $item->title->body;
@@ -351,6 +382,10 @@ class autoinstallAdminModel extends autoinstall
 		}
 
 		$package = $this->getInstallInfo($packageSrl);
+		if(!$package)
+		{
+			return new BaseObject(-1, 'msg_install_info_unavailable');
+		}
 		$this->add('package', $package);
 	}
 
