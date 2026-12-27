@@ -1,0 +1,30 @@
+<query id="getFilesWithoutTarget" action="select">
+    <tables>
+        <table name="files" alias="files" />
+        <table name="documents" alias="documents" type="left join">
+            <conditions>
+                <condition operation="equal" column="documents.document_srl" default="files.upload_target_srl" />
+            </conditions>
+        </table>
+        <table name="comments" alias="comments" type="left join">
+            <conditions>
+                <condition operation="equal" column="comments.comment_srl" default="files.upload_target_srl" />
+            </conditions>
+        </table>
+        <table name="documents" alias="parents" type="left join">
+            <conditions>
+                <condition operation="equal" column="parents.document_srl" default="comments.document_srl" />
+            </conditions>
+        </table>
+    </tables>
+    <columns>
+        <column name="files.file_srl" />
+        <column name="files.upload_target_srl" />
+        <column name="comments.document_srl" />
+    </columns>
+    <conditions>
+        <condition operation="equal" column="files.module_srl" var="module_srl" filter="number" notnull="notnull" />
+        <condition operation="null" column="documents.document_srl" pipe="and" />
+        <condition operation="null" column="parents.document_srl" pipe="and" />
+    </conditions>
+</query>

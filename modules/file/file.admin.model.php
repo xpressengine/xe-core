@@ -219,9 +219,89 @@ class fileAdminModel extends file
 			foreach(is_object($output->data) ? array($output->data) : (array)$output->data as $file) $file_srls[] = $file->file_srl;
 		}
 
+		$output = $this->getTrashedFilesOfOtherModules($module_srl);
+		if(!$output->toBool()) return new BaseObject(-1, 'msg_file_owner_unknown');
+		$file_srls = array_merge($file_srls, $output->get('file_srls'));
+
 		$output = new BaseObject();
 		$output->add('file_srls', $file_srls);
 		return $output;
+	}
+
+	/**
+	 * The same for posts and comments in the trash
+	 *
+	 * They are not in their tables, and the attachments stay under the old module if the post of a trashed comment moves.
+	 * They can still be restored to the module of the post.
+	 *
+	 * @param int $module_srl
+	 * @return BaseObject The list is in 'file_srls'
+	 */
+	private function getTrashedFilesOfOtherModules($module_srl)
+	{
+		$oDB = DB::getInstance();
+		$result = new BaseObject();
+		$result->add('file_srls', array());
+
+		// The check before the deletion may not need the trash, but the deletion does, because the posts are gone by then. So tell now if it cannot be read
+		$args = new stdClass();
+		$args->lastSrl = 0;
+		$args->list_count = 1;
+		$output = $oDB->executeQuery('trash.getTrashObjects', $args, NULL, 'master');
+		if(!$output->toBool()) return $output;
+
+		$args = new stdClass();
+		$args->module_srl = $module_srl;
+		$output = $oDB->executeQuery('file.getFilesWithoutTarget', $args, NULL, 'master');
+		if(!$output->toBool() || !$output->data) return $output->toBool() ? $result : $output;
+		$files = is_object($output->data) ? array($output->data) : $output->data;
+
+		// The trash has no index for the original number, so look through it once
+		$modules = $parents = array();
+		$args = new stdClass();
+		$args->lastSrl = 0;
+		$args->list_count = 100;
+		do
+		{
+			$output = $oDB->executeQuery('trash.getTrashObjects', $args, NULL, 'master');
+			if(!$output->toBool()) return $output;
+			$rows = is_object($output->data) ? array($output->data) : (array)$output->data;
+			foreach($rows as $row)
+			{
+				$args->lastSrl = $row->trash_srl;
+				$object = unserialize($row->serialized_object);
+				if(!$object) continue;
+				$object = (object)$object;
+				if($row->origin_module === 'comment') $parents[$object->comment_srl] = $object->document_srl;
+				elseif(!$row->origin_module || $row->origin_module === 'document') $modules[$object->document_srl] = $object->module_srl;
+			}
+		}
+		while(count($rows) == $args->list_count);
+
+		$documents = array();
+		foreach($files as $file)
+		{
+			$target = $file->upload_target_srl;
+			$documents[$file->file_srl] = $file->document_srl ? $file->document_srl : (isset($parents[$target]) ? $parents[$target] : $target);
+		}
+
+		// The post of a trashed comment can be in its table, which is newer than a copy in the trash
+		foreach(array_chunk(array_unique($documents), 1000) as $document_srls)
+		{
+			$args = new stdClass();
+			$args->document_srls = $document_srls;
+			$output = $oDB->executeQuery('document.getDocumentModules', $args, NULL, 'master');
+			if(!$output->toBool()) return $output;
+			foreach(is_object($output->data) ? array($output->data) : (array)$output->data as $document) $modules[$document->document_srl] = $document->module_srl;
+		}
+
+		$file_srls = array();
+		foreach($documents as $file_srl => $document_srl)
+		{
+			if(!empty($modules[$document_srl]) && $modules[$document_srl] != $module_srl) $file_srls[] = $file_srl;
+		}
+		$result->add('file_srls', $file_srls);
+		return $result;
 	}
 }
 /* End of file file.admin.model.php */

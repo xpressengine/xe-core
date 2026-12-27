@@ -1,0 +1,17 @@
+<query id="getTrashObjects" action="select">
+    <tables>
+        <table name="trash" />
+    </tables>
+    <columns>
+        <column name="trash_srl" />
+        <column name="origin_module" />
+        <column name="serialized_object" />
+    </columns>
+    <conditions>
+        <condition operation="excess" column="trash_srl" var="lastSrl" filter="number" notnull="notnull" />
+    </conditions>
+    <navigation>
+        <index var="sort_index" default="trash_srl" order="asc" />
+        <list_count var="list_count" default="100" />
+    </navigation>
+</query>

@@ -568,6 +568,13 @@ class commentController extends comment
 		$output = $oDB->executeQuery('file.getFilesCount', $args, NULL, 'master');
 		if(!$output->toBool()) return $output;
 		$obj->uploaded_count = (int)$output->data->count;
+		if($obj->uploaded_count)
+		{
+			// The attachments did not move with the document
+			$args->module_srl = $obj->module_srl;
+			$output = executeQuery('file.updateFileModule', $args);
+			if(!$output->toBool()) return $output;
+		}
 
 		if(!$is_listed)
 		{

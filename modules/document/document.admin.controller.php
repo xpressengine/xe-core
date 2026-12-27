@@ -940,6 +940,12 @@ class documentAdminController extends document
 			$args->upload_target_srl = $originObject->document_srl;
 			$args->isvalid = 'Y';
 			$output = executeQuery('file.updateFileValid', $args);
+			if($output->toBool())
+			{
+				// They may have been uploaded under a module which has been deleted since then
+				$args->module_srl = $oDocument->get('module_srl');
+				$output = executeQuery('file.updateFileModule', $args);
+			}
 			if(!$output->toBool())
 			{
 				$oDB->rollback();
