@@ -72,13 +72,14 @@ function completeGetTrashList(ret_obj, response_tags)
 		for(var x in trash_list)
 		{
 			var objTrash = trash_list[x];
+			var remover = objTrash.removerFound && objTrash.nickName ? objTrash.nickName : (Number(objTrash.removerSrl) ? '#' + Number(objTrash.removerSrl) : '-');
 			var title = '';
 			if(objTrash.title == '') title = no_text_comment;
 			else title = objTrash.title;
 
 			htmlListBuffer += '<tr>' +
 								'<td class="title">'+ title +'<input type="hidden" name="cart[]" value="'+objTrash.trashSrl+'" /></td>' +
-								'<td class="nowr">'+ objTrash.nickName +'</td>' +
+								'<td class="nowr">'+ remover +'</td>' +
 								'<td class="nowr">'+ objTrash.ipaddress +'</td>' +
 							'</tr>';
 		}

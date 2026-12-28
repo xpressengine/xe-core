@@ -6,16 +6,24 @@ var no_text_comment = '{$lang->no_text_comment}';
 <div class="x_page-header">
 	<h1>{$lang->trash} <a class="x_icon-question-sign" href="./admin/help/index.html#UMAN_content_trash" target="_blank">{$lang->help}</a></h1>
 </div>
-<div cond="$XE_VALIDATOR_MESSAGE && $XE_VALIDATOR_ID == 'modules/trash/tpl/trash_list/1'" class="message {$XE_VALIDATOR_MESSAGE_TYPE}">
+<div cond="$XE_VALIDATOR_MESSAGE && ($XE_VALIDATOR_ID == 'modules/trash/tpl/trash_list/1' || $XE_VALIDATOR_ID == 'modules/trash/tpl/trash_list/2')" class="message {$XE_VALIDATOR_MESSAGE_TYPE}">
 	<p>{$XE_VALIDATOR_MESSAGE}</p>
 </div>
 <form ruleset="emptyTrash" action="./" method="post">
+	<input type="hidden" name="xe_validator_id" value="modules/trash/tpl/trash_list/1" />
 	<input type="hidden" name="module" value="trash" />
 	<input type="hidden" name="act" value="procTrashAdminEmptyTrash" />
 	<input type="hidden" name="page" value="{$page}" />
 	<input type="hidden" name="is_all" value="true" />
 	<p>
-		<button type="submit" class="x_btn x_btn-warning x_btn-primary" name="is_all" value="true">{$lang->empty_trash_all}</button>
+		<strong cond="$preview_empty === 'Y' && !$empty_preview">{$lang->msg_trash_changed}</strong>
+		<a cond="!$empty_preview && ($total_count || $preview_empty === 'Y')" class="x_btn" href="{getUrl('preview_empty','Y')}">{$lang->empty_trash_all}…</a>
+		<block cond="$empty_preview && $empty_preview['count']">
+			<input type="hidden" name="trash_snapshot" value="{$empty_preview['snapshot']}" />
+			<strong>{sprintf($lang->trash_empty_summary, $empty_preview['count'], $empty_preview['missing'])}</strong>
+			<button type="submit" class="x_btn x_btn-warning x_btn-primary" name="is_all" value="true">{$lang->empty_trash_all}</button>
+			<a class="x_btn" href="{getUrl('preview_empty','')}">{$lang->cmd_cancel}</a>
+		</block>
 		&nbsp;{$lang->remove_all_trash_item}
 	</p>
 	<table id="trashListTable" class="x_table x_table-striped x_table-hover">
@@ -52,7 +60,10 @@ var no_text_comment = '{$lang->no_text_comment}';
 				</td>
 				<td class="nowr"><a href="#popup_menu_area" class="member_{$oTrashVO->unserializedObject['member_srl']}">{$oTrashVO->unserializedObject['nick_name']}</a></td>
 				<td class="nowr">{$oTrashVO->unserializedObject['ipaddress']}</td>
-				<td class="nowr"><a href="#popup_menu_area" class="member_{$oTrashVO->getRemoverSrl()}">{$oTrashVO->getNickName()}</a></td>
+				<td class="nowr">
+					<a cond="$oTrashVO->removerFound" href="#popup_menu_area" class="member_{$oTrashVO->getRemoverSrl()}">{$oTrashVO->getNickName()}</a>
+					<span cond="!$oTrashVO->removerFound">{$oTrashVO->getRemoverSrl() ? '#' . $oTrashVO->getRemoverSrl() : '-'}</span>
+				</td>
 				<td class="nowr">{zdate($oTrashVO->getRegdate(), "Y-m-d H:i:s")}</td>
 				<td class="title">{$oTrashVO->getDescription()}</td>
 				<td><input type="checkbox" name="cart" value="{$oTrashVO->getTrashSrl()}" /></td>
@@ -112,7 +123,7 @@ var no_text_comment = '{$lang->no_text_comment}';
 	<input type="hidden" name="page" value="{$page}" />
 	<input type="hidden" name="is_all" value="false" />
 	<input type="hidden" name="origin_module" value="{$origin_module}" />
-	<input type="hidden" name="xe_validator_id" value="modules/trash/tpl/trash_list/1" />
+	<input type="hidden" name="xe_validator_id" value="modules/trash/tpl/trash_list/2" />
 	<div class="x_modal-header">
 		<h1>{$lang->document_manager}: <span class="_sub"></span></h1>
 	</div>

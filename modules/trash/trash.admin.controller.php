@@ -84,12 +84,21 @@ class trashAdminController extends trash
 				return new BaseObject(-1, $output->message);
 			}
 
-			if(is_array($output->data))
+			if(!$output->data) return new BaseObject(-1, 'msg_not_selected_document');
+			$targets = array();
+			foreach($output->data as $value)
 			{
-				foreach($output->data as $value)
-				{
-					$trashSrls[] = $value->getTrashSrl();
-				}
+				$trashSrls[] = $value->getTrashSrl();
+				$targets[$value->getTrashSrl()] = $value->removerFound;
+			}
+			krsort($targets, SORT_NUMERIC);
+			// Legacy callers without a preview may only empty the previously visible set.
+			$snapshot = Context::get('trash_snapshot');
+			if(($snapshot !== NULL || in_array(FALSE, $targets, TRUE)) && $snapshot !== self::getEmptyTrashSnapshot($targets))
+			{
+				// Do not restore the rejected snapshot over the next preview.
+				Context::set('trash_snapshot', NULL);
+				return new BaseObject(-1, 'msg_trash_changed');
 			}
 		}
 		else
