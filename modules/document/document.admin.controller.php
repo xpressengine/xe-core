@@ -894,7 +894,6 @@ class documentAdminController extends document
 		if(is_array($originObject)) $originObject = (object)$originObject;
 
 		$oDocumentController = getController('document');
-		$oDocumentModel = getModel('document');
 
 		$oDB = &DB::getInstance();
 		$oDB->begin();
@@ -931,10 +930,9 @@ class documentAdminController extends document
 		}
 
 		//FILE restore
-		$oDocument = $oDocumentModel->getDocument($originObject->document_srl);
 		// If the post was not temorarily saved, set the attachment's status to be valid
-		// A slave may not have a post yet which was written just before the interruption
-		if(($is_written || $oDocument->hasUploadedFiles()) && $originObject->member_srl != $originObject->module_srl)
+		// Do not read the post here. A slave may not have it yet
+		if($originObject->member_srl != $originObject->module_srl)
 		{
 			$args = new stdClass();
 			$args->upload_target_srl = $originObject->document_srl;
@@ -943,7 +941,7 @@ class documentAdminController extends document
 			if($output->toBool())
 			{
 				// They may have been uploaded under a module which has been deleted since then
-				$args->module_srl = $oDocument->get('module_srl');
+				$args->module_srl = $is_written ? $written->module_srl : $originObject->module_srl;
 				$output = executeQuery('file.updateFileModule', $args);
 			}
 			if(!$output->toBool())
