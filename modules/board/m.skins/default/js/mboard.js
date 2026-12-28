@@ -41,14 +41,47 @@ function completeGetPage(ret_val)
 	jQuery("#clb").parent().after(ret_val.html);
 }
 
-function loadPage(document_srl, page)
-{
-	var params = {};
-	params.cpage = page;
-	params.document_srl = document_srl;
-	params.mid = current_mid;
-	jQuery.exec_json('board.getBoardCommentPage', params, completeGetPage);
-}
+// exec_json does not return the request or report transport errors to its caller.
+var loadPage = (function($) {
+	var capture;
+
+	// Requests with global events disabled do not emit ajaxSend.
+	$.ajaxPrefilter('json', function(options, original, xhr) {
+		if(capture && !options.global) capture(null, xhr, options);
+	});
+
+	return function(document_srl, page) {
+		var anchor = $('#clb');
+		var params = {cpage: page, document_srl: document_srl, mid: current_mid};
+		var xhr;
+		anchor.data('commentRequest', params).data('commentLoading', true);
+
+		function watch(event, request, options) {
+			if(/(?:^|&)act=getBoardCommentPage(?:&|$)/.test(options.data)) xhr = request;
+		}
+
+		function finish() {
+			if(anchor.data('commentRequest') !== params) return false;
+			anchor.removeData('commentLoading');
+			return true;
+		}
+
+		capture = watch;
+		$(document).on('ajaxSend', watch);
+		try {
+			$.exec_json('board.getBoardCommentPage', params, function(response) {
+				if(finish() && response && typeof response.html === 'string' && /<(ul|ol|div)\b[^>]*\sid=["']cl["'][^>]*>[\s\S]*<\/\1>/i.test(response.html)) {
+					completeGetPage(response);
+				}
+			}, finish);
+		} finally {
+			$(document).off('ajaxSend', watch);
+			capture = null;
+			if(xhr && xhr.readyState) xhr.always(finish);
+			else finish();
+		}
+	};
+})(jQuery);
 
 function completeDeleteComment(ret_obj)
 {
