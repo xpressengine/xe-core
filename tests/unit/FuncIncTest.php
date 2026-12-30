@@ -127,4 +127,22 @@ class FuncIncTest extends \Codeception\TestCase\Test
         $result = removeHackTag($source);
         $this->assertEquals($result, $expected);
     }
+
+    public function testGetRequestUriByServerEnviroment()
+    {
+        $uri = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : null;
+        $expected = array(
+            '/xe/board?page=2&search_keyword=%ED%95%9C//a' => '/xe/board?page=2&search_keyword=%ED%95%9C//a',
+            '/a"b<c>' => '/abc',
+            '//' => '/',
+            '///index.php?mid=a' => '/index.php?mid=a',
+            '/"/other.example/' => '/other.example/',
+        );
+        foreach($expected as $source => $result)
+        {
+            $_SERVER['REQUEST_URI'] = $source;
+            $this->assertSame($result, getRequestUriByServerEnviroment(), $source);
+        }
+        $_SERVER['REQUEST_URI'] = $uri;
+    }
 }

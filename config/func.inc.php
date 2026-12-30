@@ -1377,7 +1377,9 @@ function getScriptPath()
  */
 function getRequestUriByServerEnviroment()
 {
-	return str_replace('<', '&lt;', preg_replace('/[<>"]/', '', $_SERVER['REQUEST_URI']));
+	// Forms send it back as the address to return to, where two slashes at the start would mean another host
+	$url = preg_replace('@^/{2,}@', '/', preg_replace('/[<>"]/', '', $_SERVER['REQUEST_URI']));
+	return str_replace('<', '&lt;', $url);
 }
 
 /**

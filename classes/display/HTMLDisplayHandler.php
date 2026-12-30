@@ -384,7 +384,7 @@ class HTMLDisplayHandler
 	{
 		$INPUT_ERROR = Context::get('INPUT_ERROR');
 		preg_match('@<textarea.*?>@is', $matches[0], $mm);
-		return $mm[0] . $INPUT_ERROR[$matches[1]] . '</textarea>';
+		return $mm[0] . htmlspecialchars($INPUT_ERROR[$matches[1]], ENT_COMPAT, 'UTF-8', false) . '</textarea>';
 	}
 
 	/**

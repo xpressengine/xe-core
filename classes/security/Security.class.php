@@ -12,6 +12,31 @@ class Security
 {
 
 	/**
+	 * Find the host which a browser opens for an address. parse_url() reads some of them differently:
+	 * a browser drops line breaks and tabs, takes a backslash for a slash, and any number of slashes for the start of a host.
+	 * The host is returned as written, without converting IDN or percent-encoding.
+	 *
+	 * @param string $url
+	 * @return string|null|false Host in lowercase. NULL if the address stays on the current host, FALSE if it is not an HTTP(S) address
+	 */
+	static function getHostOfUrl($url)
+	{
+		if(!is_string($url))
+		{
+			return FALSE;
+		}
+
+		$url = str_replace(array("\t", "\r", "\n"), '', ltrim($url, "\x00..\x20"));
+		if(preg_match('@^(?:https?:)?[/\\\\]{2,}([^/\\\\?#]*)@i', $url, $match))
+		{
+			$host = preg_replace(array('/^.*\@/s', '/:[0-9]*$/D'), '', $match[1]);
+			return $host === '' ? FALSE : strtolower($host);
+		}
+
+		return preg_match('@^[a-z][a-z0-9+.-]*:@i', $url) ? FALSE : NULL;
+	}
+
+	/**
 	 * Action target variable. If this value is null, the method will use Context variables
 	 * @var mixed
 	 */
