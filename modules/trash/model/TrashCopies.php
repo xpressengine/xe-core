@@ -8,14 +8,11 @@
  */
 class TrashCopies
 {
-	/** The number of the rows to read at once. A post can be very long */
-	const CHUNK_SIZE = 20;
-
 	/** @var string[] Which post or comment each item is, by trash_srl. Empty if it is something else */
 	private $targets = array();
 
 	/**
-	 * Read what is in the trash now. The table does not have the number of the post, so read the content of the items which are not known yet
+	 * Read what is in the trash now, and find out about the items which are not known yet
 	 * @return BaseObject
 	 */
 	function load()
@@ -31,15 +28,13 @@ class TrashCopies
 			if(isset($this->targets[$row->trash_srl])) $targets[$row->trash_srl] = $this->targets[$row->trash_srl];
 			else $unknown[] = $row->trash_srl;
 		}
-		foreach(array_chunk($unknown, self::CHUNK_SIZE) as $trash_srls)
+		foreach(array_chunk($unknown, 1000) as $trash_srls)
 		{
 			$args = new stdClass();
 			$args->trashSrls = $trash_srls;
-			$output = $oDB->executeQuery('trash.getSelectedTrash', $args, NULL, 'master');
+			$output = getModel('trash')->getOrigins($args);
 			if(!$output->toBool()) return $output;
-			foreach(is_object($output->data) ? array($output->data) : (array)$output->data as $row) $targets[$row->trash_srl] = $this->_getTarget($row);
-			// Do not keep these rows while the next ones are read
-			unset($output, $row);
+			foreach($output->get('origins') as $trash_srl => $origin) $targets[$trash_srl] = $this->_getTarget($origin);
 		}
 		$this->targets = $targets;
 		return new BaseObject();
@@ -109,17 +104,13 @@ class TrashCopies
 	}
 
 	/**
-	 * @param object $row
+	 * @param object $origin See trashModel::getOrigins()
 	 * @return string
 	 */
-	private function _getTarget($row)
+	private function _getTarget($origin)
 	{
-		$module = $row->origin_module ? $row->origin_module : 'document';
-		if(!in_array($module, array('document', 'comment'))) return '';
-
-		$origin = (array)unserialize($row->serialized_object);
-		$column = $module . '_srl';
-		return empty($origin[$column]) ? '' : $module . '.' . (int)$origin[$column];
+		$srl = $origin->module === 'comment' ? $origin->comment_srl : $origin->document_srl;
+		return $srl ? $origin->module . '.' . $srl : '';
 	}
 }
 /* End of file TrashCopies.php */

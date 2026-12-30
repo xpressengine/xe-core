@@ -240,6 +240,7 @@ class fileAdminModel extends file
 	private function getTrashedFilesOfOtherModules($module_srl)
 	{
 		$oDB = DB::getInstance();
+		$oTrashModel = getModel('trash');
 		$result = new BaseObject();
 		$result->add('file_srls', array());
 
@@ -247,7 +248,7 @@ class fileAdminModel extends file
 		$args = new stdClass();
 		$args->lastSrl = 0;
 		$args->list_count = 1;
-		$output = $oDB->executeQuery('trash.getTrashObjects', $args, NULL, 'master');
+		$output = $oTrashModel->getOrigins($args);
 		if(!$output->toBool()) return $output;
 
 		$args = new stdClass();
@@ -260,23 +261,20 @@ class fileAdminModel extends file
 		$modules = $parents = array();
 		$args = new stdClass();
 		$args->lastSrl = 0;
-		$args->list_count = 100;
+		$args->list_count = 1000;
 		do
 		{
-			$output = $oDB->executeQuery('trash.getTrashObjects', $args, NULL, 'master');
+			$output = $oTrashModel->getOrigins($args);
 			if(!$output->toBool()) return $output;
-			$rows = is_object($output->data) ? array($output->data) : (array)$output->data;
-			foreach($rows as $row)
+			$origins = $output->get('origins');
+			foreach($origins as $trash_srl => $origin)
 			{
-				$args->lastSrl = $row->trash_srl;
-				$object = unserialize($row->serialized_object);
-				if(!$object) continue;
-				$object = (object)$object;
-				if($row->origin_module === 'comment') $parents[$object->comment_srl] = $object->document_srl;
-				elseif(!$row->origin_module || $row->origin_module === 'document') $modules[$object->document_srl] = $object->module_srl;
+				$args->lastSrl = $trash_srl;
+				if($origin->module === 'comment') $parents[$origin->comment_srl] = $origin->document_srl;
+				elseif($origin->module === 'document') $modules[$origin->document_srl] = $origin->module_srl;
 			}
 		}
-		while(count($rows) == $args->list_count);
+		while(count($origins) == $args->list_count);
 
 		$documents = array();
 		foreach($files as $file)

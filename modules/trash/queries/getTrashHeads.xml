@@ -1,0 +1,18 @@
+<query id="getTrashHeads" action="select">
+    <tables>
+        <table name="trash" />
+    </tables>
+    <columns>
+        <column name="trash_srl" />
+        <column name="origin_module" />
+        <column name="substr(serialized_object,1,300)" alias="head" />
+    </columns>
+    <conditions>
+        <condition operation="in" column="trash_srl" var="trashSrls" filter="number" />
+        <condition operation="excess" column="trash_srl" var="lastSrl" filter="number" pipe="and" />
+    </conditions>
+    <navigation>
+        <index var="sort_index" default="trash_srl" order="asc" />
+        <list_count var="list_count" default="1000" />
+    </navigation>
+</query>

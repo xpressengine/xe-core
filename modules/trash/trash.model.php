@@ -115,6 +115,58 @@ class trashModel extends trash
 	}
 
 	/**
+	 * Find out which posts and comments the items are. The table has no column for it, but the stored object begins with the numbers
+	 * A post can be very long, so the whole object is read only if they are not there
+	 * @param object $args trashSrls, or lastSrl to go through the trash. Up to list_count items are read at once, or 1000 without it
+	 * @return BaseObject It has origins by trash_srl. Each one has the module and, for a post or a comment, document_srl, comment_srl and module_srl
+	 */
+	function getOrigins($args)
+	{
+		$oDB = DB::getInstance();
+		$output = $oDB->executeQuery('trash.getTrashHeads', $args, NULL, 'master');
+		if(!$output->toBool()) return $output;
+
+		$origins = array();
+		foreach(is_object($output->data) ? array($output->data) : (array)$output->data as $row)
+		{
+			$module = $row->origin_module ? $row->origin_module : 'document';
+			$numbers = array();
+			if($module === 'document' || $module === 'comment')
+			{
+				$numbers = $this->_getLeadingNumbers($row->head);
+				if(!isset($numbers['document_srl'], $numbers[$module === 'comment' ? 'comment_srl' : 'module_srl']))
+				{
+					$args = new stdClass();
+					$args->trashSrls = array($row->trash_srl);
+					$stored = $oDB->executeQuery('trash.getSelectedTrash', $args, NULL, 'master');
+					if(!$stored->toBool()) return $stored;
+					$numbers = $stored->data ? (array)unserialize($stored->data->serialized_object) : array();
+				}
+			}
+
+			$origin = new stdClass();
+			$origin->module = $module;
+			foreach(array('document_srl', 'comment_srl', 'module_srl') as $name) $origin->{$name} = isset($numbers[$name]) ? (int)$numbers[$name] : 0;
+			$origins[$row->trash_srl] = $origin;
+		}
+
+		$output = new BaseObject();
+		$output->add('origins', $origins);
+		return $output;
+	}
+
+	/**
+	 * @param string $head The beginning of a serialized array or object
+	 * @return string[] The numbers by name, up to the first other column. A member can have written something after that which looks like a number
+	 */
+	private function _getLeadingNumbers($head)
+	{
+		$pattern = '/(?:^(?:a|O:8:"stdClass"):\d+:\{|\G(?!^))s:\d+:"(\w+_srl)";(?:i:|s:\d+:")(\d+)"?;/';
+		if(!preg_match_all($pattern, $head, $matches)) return array();
+		return array_combine($matches[1], $matches[2]);
+	}
+
+	/**
 	 * Set trash object from std object
 	 * @param TrashVO $oTrashVO
 	 * @param object $stdObject
