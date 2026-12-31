@@ -50,7 +50,7 @@ class image_link extends EditorHandler
 		$alt = $xml_obj->attrs->alt;
 		$title = $xml_obj->attrs->title;
 		$border = (int)$xml_obj->attrs->border;
-		$link_url = $xml_obj->attrs->link_url;
+		$link_url = $this->_getLinkUrl($xml_obj->attrs->link_url);
 		$open_window = $xml_obj->attrs->open_window;
 		$style = $xml_obj->attrs->style;
 		$margin = (int)$xml_obj->attrs->margin;
@@ -111,6 +111,27 @@ class image_link extends EditorHandler
 			else $code = sprintf('<a href="%s" >%s</a>', $link_url, $code);
 		}
 		return $code;
+	}
+
+	/**
+	 * @brief Return the address as it is if it may become a link. Otherwise return an empty string
+	 *
+	 * Posts saved by earlier versions are not filtered again, so the address is checked whenever it is displayed.
+	 */
+	private function _getLinkUrl($link_url)
+	{
+		// Read the address like a browser, which decodes the entities and skips the white spaces
+		$url = preg_replace_callback('/&#(?:x([0-9a-f]+)|([0-9]+));?/i', function($m) {
+			$code = $m[1] !== '' ? hexdec($m[1]) : (float)$m[2];
+			return $code < 128 ? chr((int)$code) : '_';
+		}, $link_url);
+		$url = str_ireplace('&colon;', ':', $url);
+		$url = preg_replace('/[\x00-\x20\x7F]+/', '', $url);
+
+		// An address without a scheme is relative
+		if(!preg_match('/^[^\/?#]*:/', $url)) return $link_url;
+
+		return preg_match('/^(?:https?|ftp|mailto|tel|sms):/i', $url) ? $link_url : '';
 	}
 }
 /* End of file image_link.class.php */

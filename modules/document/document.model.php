@@ -696,6 +696,20 @@ class documentModel extends document
 	}
 
 	/**
+	 * Whether the member can move or copy documents to the module. The module selector uses the same rule
+	 * @param object $module_info
+	 * @param object $member_info
+	 * @return bool
+	 */
+	function isDocumentTarget($module_info, $member_info)
+	{
+		// A page deletes the documents it does not show when its content is saved
+		if(!$module_info->module_srl || $module_info->module == 'page') return FALSE;
+
+		return getModel('module')->getGrant($module_info, $member_info)->manager;
+	}
+
+	/**
 	 * Imported Category of information
 	 * @param int $category_srl
 	 * @param array $columnList

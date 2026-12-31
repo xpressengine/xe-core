@@ -17,6 +17,85 @@ class integration_searchModel extends module
 	}
 
 	/**
+	 * Set the modules to search
+	 *
+	 * @param object $args Arguments of the list to search
+	 * @param string $target exclude or include
+	 * @param string|array $module_srls_list
+	 * @return void
+	 */
+	private function _setModules($args, $target, $module_srls_list)
+	{
+		if(!is_array($module_srls_list)) $module_srls_list = explode(',', $module_srls_list);
+		$module_srls_list = array_filter(array_map('intval', $module_srls_list));
+		if(!$module_srls_list) return;
+
+		if($target == 'exclude') $args->exclude_module_srl = implode(',', $module_srls_list);
+		else $args->module_srl = implode(',', $module_srls_list);
+	}
+
+	/**
+	 * Get the modules where the visitor cannot read a public document of somebody else.
+	 * The search leaves them out, so that the number of results and the pages are right, too.
+	 *
+	 * @param string $check isReadable, or isListable if the results show only the title
+	 * @return array|BaseObject module_srl list with 0 for the documents without a module, or the error
+	 */
+	private function _getHiddenModules($check = 'isReadable')
+	{
+		static $modules = null;
+		static $hidden = array();
+
+		if(isset($hidden[$check])) return $hidden[$check];
+
+		if($modules === null)
+		{
+			$module_list = executeQueryArray('module.getMidList', new stdClass(), array('module_srl', 'module', 'site_srl'));
+			if(!$module_list->toBool()) return $module_list;
+
+			$args = new stdClass();
+			$args->names = array('access', 'list', 'view');
+			$grants = executeQueryArray('integration_search.getModuleGrants', $args);
+			if(!$grants->toBool()) return $grants;
+
+			$args = new stdClass();
+			$args->name = 'consultation';
+			$consultations = executeQueryArray('integration_search.getModuleExtraVars', $args);
+			if(!$consultations->toBool()) return $consultations;
+
+			// The modules open to everyone by default and without their own settings are the same as the others of the kind on the site
+			$modules = $is_open = array();
+			if($module_list->data) foreach($module_list->data as $val)
+			{
+				if(!isset($is_open[$val->module]))
+				{
+					$grant_info = getModel('module')->getModuleActionXml($val->module)->grant;
+					$is_open[$val->module] = (empty($grant_info->list) || $grant_info->list->default == 'guest') && (empty($grant_info->view) || $grant_info->view->default == 'guest');
+				}
+				$modules[$val->module_srl] = $is_open[$val->module] ? $val->module . '.' . $val->site_srl : $val->module_srl;
+			}
+			if($grants->data) foreach($grants->data as $val) $modules[$val->module_srl] = $val->module_srl;
+			if($consultations->data) foreach($consultations->data as $val) if($val->value == 'Y') $modules[$val->module_srl] = $val->module_srl;
+		}
+
+		$oDocument = new documentItem();
+		$oDocument->document_srl = -1;
+		$oDocument->adds(array('member_srl' => 0, 'status' => 'PUBLIC', 'is_notice' => 'N'));
+		$checked = array();
+		$hidden[$check] = array(0);
+		foreach($modules as $module_srl => $kind)
+		{
+			if(!isset($checked[$kind]))
+			{
+				$oDocument->add('module_srl', $module_srl);
+				$checked[$kind] = $oDocument->{$check}();
+			}
+			if(!$checked[$kind]) $hidden[$check][] = $module_srl;
+		}
+		return $hidden[$check];
+	}
+
+	/**
 	 * Search documents
 	 *
 	 * @param string $target choose target. exclude or include for $module_srls_list
@@ -30,20 +109,14 @@ class integration_searchModel extends module
 	 */
 	function getDocuments($target, $module_srls_list, $search_target, $search_keyword, $page=1, $list_count = 20)
 	{
-		if(is_array($module_srls_list)) $module_srls_list = implode(',',$module_srls_list);
+		// A board shows the title to the visitors who can open the list
+		$hidden = $this->_getHiddenModules(in_array($search_target, array('title', 'tag')) ? 'isListable' : 'isReadable');
+		if(!is_array($hidden)) return $hidden;
 
 		$args = new stdClass();
-		if($target == 'exclude')
-		{
-			$module_srls_list .= ',0'; // exclude 'trash'
-			if ($module_srls_list{0} == ',') $module_srls_list = substr($module_srls_list, 1);
-			$args->exclude_module_srl = $module_srls_list;
-		}
-		else
-		{
-			$args->module_srl = $module_srls_list;
-			$args->exclude_module_srl = '0'; // exclude 'trash'
-		}
+		$this->_setModules($args, $target, $module_srls_list);
+		if(isset($args->exclude_module_srl)) $hidden[] = $args->exclude_module_srl;
+		$args->exclude_module_srl = implode(',', $hidden);
 
 		$args->page = $page;
 		$args->list_count = $list_count;
@@ -53,11 +126,19 @@ class integration_searchModel extends module
 		$args->sort_index = 'list_order';
 		$args->order_type = 'asc';
 		$args->statusList = array('PUBLIC');
-		if(!$args->module_srl) unset($args->module_srl);
 		// Get a list of documents
 		$oDocumentModel = getModel('document');
+		$output = $oDocumentModel->getDocumentList($args);
+		if(!$output->toBool() || !$output->data) return $output;
 
-		return $oDocumentModel->getDocumentList($args);
+		foreach($output->data as $key => $oDocument)
+		{
+			if($oDocument->isReadable()) continue;
+			// The other parts of the page may use the same object. An empty content would be loaded again for the thumbnail
+			$output->data[$key] = clone $oDocument;
+			$output->data[$key]->adds(array('content' => ' ', 'uploaded_count' => 0));
+		}
+		return $output;
 	}
 
 	/**
@@ -73,33 +154,40 @@ class integration_searchModel extends module
 	 */
 	function getComments($target, $module_srls_list, $search_keyword, $page=1, $list_count = 20)
 	{
+		$hidden = $this->_getHiddenModules();
+		if(!is_array($hidden)) return $hidden;
+
 		$args = new stdClass();
-
-		if(is_array($module_srls_list))
-		{
-			if (count($module_srls_list) > 0) $module_srls = implode(',',$module_srls_list);
-		}
-		else
-		{
-			if($module_srls_list)
-			{
-				$module_srls = $module_srls_list;
-			}
-		}
-		if($target == 'exclude') $args->exclude_module_srl = $module_srls;
-		else $args->module_srl = $module_srls;
-
+		$this->_setModules($args, $target, $module_srls_list);
+		$args->hidden_module_srl = implode(',', $hidden);
 		$args->page = $page;
 		$args->list_count = $list_count;
 		$args->page_count = 10;
-		$args->search_target = 'content';
-		$args->search_keyword = $search_keyword;
-		$args->sort_index = 'list_order';
-		$args->order_type = 'asc';
-		// Get a list of documents
-		$oCommentModel = getModel('comment');
-		$output = $oCommentModel->getTotalCommentList($args);
+		$args->search_keyword = str_replace(' ', '%', $search_keyword);
+		// Like the documents, only the public comments of the public documents are searched
+		// document_srl is never 0. The query compares it with 0 so that MySQL reads the comments first, not all the documents
+		$output = executeQueryArray('integration_search.getCommentList', $args);
 		if(!$output->toBool()|| !$output->data) return $output;
+
+		getClass('comment');
+		foreach($output->data as $key => $val)
+		{
+			$oComment = new commentItem();
+			$oComment->setAttribute($val);
+			$output->data[$key] = $oComment;
+		}
+
+		// Load the documents at once. isReadableTarget() looks at the document of each comment.
+		$document_srls = array();
+		foreach($output->data as $oComment) $document_srls[] = $oComment->get('document_srl');
+		getModel('document')->getDocuments(array_unique($document_srls), false, false);
+
+		$oFileModel = getModel('file');
+		foreach($output->data as $oComment)
+		{
+			// The visitors who can read a comment are the ones who can download its files
+			if(!$oFileModel->isReadableTarget($oComment->comment_srl)) $oComment->adds(array('content' => Context::getLang('msg_is_secret'), 'uploaded_count' => 0));
+		}
 		return $output;
 	}
 
@@ -119,12 +207,13 @@ class integration_searchModel extends module
 	{
 		$oTrackbackModel = getAdminModel('trackback');
 		if(!$oTrackbackModel) return new BaseObject();
-		$args = new stdClass();
+		$hidden = $this->_getHiddenModules();
+		if(!is_array($hidden)) return $hidden;
 
-		if(is_array($module_srls_list)) $module_srls = implode(',',$module_srls_list);
-		else $module_srls = $module_srls_list;
-		if($target == 'exclude') $args->exclude_module_srl = $module_srls;
-		else $args->module_srl = $module_srls;
+		$args = new stdClass();
+		$this->_setModules($args, $target, $module_srls_list);
+		if(isset($args->exclude_module_srl)) $hidden[] = $args->exclude_module_srl;
+		$args->exclude_module_srl = implode(',', $hidden);
 		$args->page = $page;
 		$args->list_count = $list_count;
 		$args->page_count = 10;
@@ -152,35 +241,46 @@ class integration_searchModel extends module
 	 */
 	function _getFiles($target, $module_srls_list, $search_keyword, $page, $list_count, $direct_download = 'Y')
 	{
-		$args = new stdClass();
+		$hidden = $this->_getHiddenModules();
+		if(!is_array($hidden)) return $hidden;
 
-		if(is_array($module_srls_list)) $module_srls = implode(',',$module_srls_list);
-		else $module_srls = $module_srls_list;
-		if($target == 'exclude') $args->exclude_module_srl = $module_srls;
-		else $args->module_srl = $module_srls;
+		$args = new stdClass();
+		$this->_setModules($args, $target, $module_srls_list);
+		$args->hidden_module_srl = implode(',', $hidden);
 		$args->page = $page;
 		$args->list_count = $list_count;
 		$args->page_count = 10;
-		$args->search_target = 'filename';
-		$args->search_keyword = $search_keyword;
-		$args->sort_index = 'files.file_srl';
-		$args->order_type = 'desc';
-		$args->isvalid = 'Y';
+		$args->search_keyword = str_replace(' ', '%', $search_keyword);
 		$args->direct_download = $direct_download=='Y'?'Y':'N';
-		// Get a list of documents
-		$oFileAdminModel = getAdminModel('file');
-		$output = $oFileAdminModel->getFileList($args);
+		// Like the documents, only the files of the public documents and comments are searched
+		$output = executeQueryArray('integration_search.getFileList', $args);
 		if(!$output->toBool() || !$output->data) return $output;
 
+		$target_list = array();
+		foreach($output->data as $val) $target_list[] = $val->upload_target_srl;
+		$oDocumentModel = getModel('document');
+		$document_list = $oDocumentModel->getDocuments($target_list);
+
+		$oFileModel = getModel('file');
 		$list = array();
 		foreach($output->data as $key => $val)
 		{
 			$obj = new stdClass;
+			$obj->target_srl = $val->upload_target_srl;
+			if(!$oFileModel->isReadableTarget($val->upload_target_srl, $val->member_srl))
+			{
+				$obj->filename = Context::getLang('msg_is_secret');
+				$obj->download_count = $obj->file_size = 0;
+				$obj->download_url = $obj->src = '';
+				$obj->type = 'binary';
+				$list[] = $obj;
+				continue;
+			}
 			$obj->filename = $val->source_filename;
 			$obj->download_count = $val->download_count;
+			$val->download_url = $oFileModel->getDownloadUrl($val->file_srl, $val->sid, $val->module_srl);
 			if(substr($val->download_url,0,2)=='./') $val->download_url = substr($val->download_url,2);
 			$obj->download_url = Context::getRequestUri().$val->download_url;
-			$obj->target_srl = $val->upload_target_srl;
 			$obj->file_size = $val->file_size;
 			// Images
 			if(preg_match('/\.(jpg|jpeg|gif|png)$/i', $val->source_filename))
@@ -201,12 +301,9 @@ class integration_searchModel extends module
 			}
 
 			$list[] = $obj;
-			$target_list[] = $val->upload_target_srl;
 		}
 		$output->data = $list;
 
-		$oDocumentModel = getModel('document');
-		$document_list = $oDocumentModel->getDocuments($target_list);
 		if($document_list) foreach($document_list as $key => $val)
 		{
 			foreach($output->data as $k => $v)

@@ -1,6 +1,8 @@
 <?php
 /* Copyright (C) XEHub <https://www.xehub.io> */
 require_once(_XE_PATH_.'modules/trash/model/TrashVO.php');
+require_once(_XE_PATH_.'modules/trash/model/TrashRestore.php');
+require_once(_XE_PATH_.'modules/trash/model/TrashCopies.php');
 
 /**
  * trash class
@@ -43,6 +45,17 @@ class trash extends ModuleObject
 		//$oModuleModel = getModel('module');
 
 		return new BaseObject(0,'success_updated');
+	}
+
+	/**
+	 * Compare each ID and remover presence without changing the module cleanup order.
+	 *
+	 * @param bool[] $targets Remover presence by trash ID in descending ID order.
+	 * @return string
+	 */
+	protected static function getEmptyTrashSnapshot($targets)
+	{
+		return sha1(serialize($targets));
 	}
 }
 /* End of file trash.class.php */

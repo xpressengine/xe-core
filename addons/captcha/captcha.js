@@ -64,7 +64,7 @@ var calledArgs = null;
 				captchaXE = $('<div id="captcha_layer" style="position:fixed; top:0; left:0; width:100%; height:100%;display:none;z-index:10">');
 				captchaXE.appendTo(document.body);
 
-				captchaXE.exec = function(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj) {
+				captchaXE.exec = function(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj, oncomplete, onerror) {
 					var doCheck = false;
 
 					$.each(captchaTargetAct || {}, function(key,val){ if (val == act){ doCheck = true; return false; } });
@@ -86,7 +86,7 @@ var calledArgs = null;
 						params['mid'] = current_mid;
 						window.oldExecXml(module, act, params, captchaXE.show,new Array('error','message','about_captcha','captcha_reload','captcha_play','cmd_input','cmd_cancel'));
 					} else {
-						window.oldExecXml(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj);
+						window.oldExecXml(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj, oncomplete, onerror);
 					}
 
 					return true;

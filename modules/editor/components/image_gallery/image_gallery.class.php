@@ -50,6 +50,11 @@ class image_gallery extends EditorHandler
 		$color_preg = "/^([a-fA-F0-9]{6})/";
 		$gallery_info->border_color = preg_replace($color_preg,"#$1",$xml_obj->attrs->border_color);
 		$gallery_info->bg_color = preg_replace($color_preg,"#$1",$xml_obj->attrs->bg_color);
+		// These values are written in the style attribute. Leave only a color
+		foreach(array('border_color', 'bg_color') as $name)
+		{
+			if(!preg_match('/^(?:#?[a-z0-9]+|(?:rgb|hsl)a?\([0-9., %]+\))$/iD', $gallery_info->{$name})) $gallery_info->{$name} = '';
+		}
 		$gallery_info->gallery_align = $xml_obj->attrs->gallery_align;
 
 		if(!in_array($gallery_info->gallery_align, array('left', 'center', 'right'))) {

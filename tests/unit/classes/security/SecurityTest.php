@@ -119,4 +119,28 @@ class SecurityTest extends \Codeception\TestCase\Test
         $returned = $security->encodeHTML('first','3rd');
         $this->assertEquals($returned, array('first'=>'Hello', 'second'=>'World', '3rd'=>'&lt;b&gt;Bold&lt;/b&gt; is not bald'));
     }
+
+    public function testGetHostOfUrl()
+    {
+        // addresses which stay on the current host
+        foreach(array('', './', '/', 'index.php?mid=a', '/index.php?mid=a&url=http://other.example/', '?mid=a', '#comment_1', '/a//b', '/board/1?q=a\\b', '/a:b', ' /index.php') as $url)
+        {
+            $this->assertNull(Security::getHostOfUrl($url), $url);
+        }
+
+        // addresses with a host
+        $this->assertSame('site.example', Security::getHostOfUrl('http://site.example'));
+        $this->assertSame('site.example', Security::getHostOfUrl('HTTPS://Site.Example:8443/index.php?a=b@c'));
+        $this->assertSame('[::1]', Security::getHostOfUrl('http://[::1]:8080/'));
+        foreach(array('//other.example/', '///other.example/', '/\\other.example/', '\\\\other.example', "/\t/other.example", " \r\n//other.example", 'http:\\\\other.example', 'http://site.example@other.example/', 'http://other.example\\@site.example/') as $url)
+        {
+            $this->assertSame('other.example', Security::getHostOfUrl($url), $url);
+        }
+
+        // addresses which are not for HTTP(S), or of which the host is not clear
+        foreach(array('javascript:void(0)', "java\tscript:void(0)", "\x01javascript:void(0)", 'data:text/html,a', 'mailto:a@site.example', 'https:other.example', '//', 'http://', NULL, array('/')) as $url)
+        {
+            $this->assertFalse(Security::getHostOfUrl($url));
+        }
+    }
 }

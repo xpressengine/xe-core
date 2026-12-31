@@ -29,7 +29,7 @@ define('__ZBXE__', __XE__);
 /**
  * Display XE's full version.
  */
-define('__XE_VERSION__', '1.11.7');
+define('__XE_VERSION__', '1.11.8');
 define('__XE_VERSION_ALPHA__', (stripos(__XE_VERSION__, 'alpha') !== false));
 define('__XE_VERSION_BETA__', (stripos(__XE_VERSION__, 'beta') !== false));
 define('__XE_VERSION_RC__', (stripos(__XE_VERSION__, 'rc') !== false));
@@ -49,8 +49,8 @@ define('__ZBXE_VERSION__', __XE_VERSION__);
 define('_XE_PATH_', str_replace('config/config.inc.php', '', str_replace('\\', '/', __FILE__)));
 
 
-// Set can use other method instead cookie to store session id(for file upload)
-ini_set('session.use_only_cookies', 0);
+// Accept the session ID only from the cookie. An ID in the URL or the request body can be chosen by someone else
+ini_set('session.use_only_cookies', 1);
 
 if(file_exists(_XE_PATH_ . 'config/package.inc.php'))
 {

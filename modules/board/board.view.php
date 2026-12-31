@@ -275,26 +275,6 @@ class boardView extends board
 
 				// check the manage grant
 				if($this->grant->manager) $oDocument->setGrant();
-
-				// if the consultation function is enabled, and the document is not a notice
-				if($this->consultation && !$oDocument->isNotice())
-				{
-					$logged_info = Context::get('logged_info');
-					if(abs($oDocument->get('member_srl')) != $logged_info->member_srl)
-					{
-						$oDocument = $oDocumentModel->getDocument(0);
-					}
-				}
-
-				// if the document is TEMP saved, check Grant
-				if($oDocument->getStatus() == 'TEMP')
-				{
-					if(!$oDocument->isGranted())
-					{
-						$oDocument = $oDocumentModel->getDocument(0);
-					}
-				}
-
 			}
 			else
 			{
@@ -313,29 +293,33 @@ class boardView extends board
 		}
 
 		/**
-		 *check the document view grant. Like the board page, the API needs the list grant as well
+		 * check whether the user can open the document. Like the board page, the API needs the list grant as well
 		 **/
 		if($oDocument->isExists())
 		{
-			if(!$this->grant->list || (!$this->grant->view && !$oDocument->isGranted()))
+			if(!$oDocument->isViewable($this->grant, $this->consultation))
 			{
+				// If the user lacks a grant, tell so and drop the requested document.
+				// The consultation function and the temporary status hide a document from any grant. Say nothing and keep the place in the list
+				$open_grant = (object)array('access' => true, 'list' => true, 'view' => true);
+				if($oDocument->isViewable($open_grant, $this->consultation))
+				{
+					Context::set('document_srl','',true);
+					$this->alertMessage('msg_not_permitted');
+				}
 				$oDocument = $oDocumentModel->getDocument(0);
-				Context::set('document_srl','',true);
-				$this->alertMessage('msg_not_permitted');
 			}
 			else
 			{
 				// add the document title to the browser
 				Context::addBrowserTitle($oDocument->getTitleText());
 
-				// update the document view count (if the document is not secret)
-				if(!$oDocument->isSecret() || $oDocument->isGranted())
+				// update the document view count, or hide the content if the document is secret
+				if($oDocument->isReadable($this->grant, $this->consultation))
 				{
 					$oDocument->updateReadedCount();
 				}
-
-				// disappear the document if it is secret
-				if($oDocument->isSecret() && !$oDocument->isGranted())
+				else
 				{
 					$oDocument->add('content',Context::getLang('thisissecret'));
 				}
@@ -411,11 +395,9 @@ class boardView extends board
 			}
 		}
 
-		$oDocumentModel = getModel('document');
-		$document_srl = Context::get('document_srl');
-		$oDocument = $oDocumentModel->getDocument($document_srl);
-		Context::set('oDocument', $oDocument);
-		Context::set('file_list',$oDocument->getUploadedFiles());
+		// The document is empty if the user cannot view the requested one
+		$oDocument = Context::get('oDocument');
+		Context::set('file_list', $this->stop_proc ? array() : $oDocument->getUploadedFiles());
 
 		$oSecurity = new Security();
 		$oSecurity->encodeHTML('file_list..source_filename');
@@ -838,35 +820,6 @@ class boardView extends board
 	}
 
 	/**
-	 * @brief check the grants and the document status as the document page does before it shows the comments
-	 * The caller checks that the document exists and belongs to this board.
-	 **/
-	function _isReadableDocument($oDocument)
-	{
-		if(!$this->grant->list)
-		{
-			return FALSE;
-		}
-
-		// the consultation function shows only notices and the documents of the user
-		if($this->consultation && !$oDocument->isNotice())
-		{
-			$logged_info = Context::get('logged_info');
-			if(abs($oDocument->get('member_srl')) != $logged_info->member_srl)
-			{
-				return FALSE;
-			}
-		}
-
-		if($this->grant->manager || $oDocument->isGranted())
-		{
-			return TRUE;
-		}
-
-		return $this->grant->view && !$oDocument->isSecret() && $oDocument->getStatus() != 'TEMP';
-	}
-
-	/**
 	 * @brief display comment wirte form
 	 **/
 	function dispBoardWriteComment()
@@ -953,7 +906,9 @@ class boardView extends board
 		{
 			return $this->dispBoardMessage('msg_invalid_request');
 		}
-		if(!$this->_isReadableDocument($oDocument))
+		// An addon can make the user a manager only for this request
+		$is_manager = $this->grant->manager && $this->grant->list && !$this->consultation;
+		if(!$is_manager && !$oDocument->isReadable($this->grant, $this->consultation))
 		{
 			return $this->dispBoardMessage('msg_not_permitted');
 		}

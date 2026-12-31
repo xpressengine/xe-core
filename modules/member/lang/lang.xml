@@ -2787,19 +2787,39 @@
 		<value xml:lang="jp"><![CDATA[スパマー管理]]></value>
 	</item>
 	<item name="spammer_description">
-		<value xml:lang="ko"><![CDATA[<p>지정된 회원을 차단하고, 회원이 남긴 글과 댓글을 삭제합니다. 회원이 작성한 게시물의 양에 따라 오래걸릴 수 있습니다.</p>]]></value>
-		<value xml:lang="en"><![CDATA[<p>Spam user management. This function denied user login and remove all of documents, comments</p>]]></value>
-		<value xml:lang="jp"><![CDATA[<p>指定された会員を遮断して、会員が残したコンテンツとコメントを削除します。会員が作成したコンテンツの量によって長くかかる場合があります。</p>]]></value>
+		<value xml:lang="ko"><![CDATA[<p>지정된 회원을 차단하고, 회원이 남긴 글과 댓글을 휴지통으로 옮깁니다. 답글이 달린 댓글은 그대로 둡니다. 회원이 작성한 게시물의 양에 따라 오래걸릴 수 있습니다.</p>]]></value>
+		<value xml:lang="en"><![CDATA[<p>Spam user management. This function denies user login and moves all of documents and comments to the trash. Comments with replies are left.</p>]]></value>
+		<value xml:lang="jp"><![CDATA[<p>指定された会員を遮断して、会員が残したコンテンツとコメントをゴミ箱へ移動します。返信のあるコメントはそのまま残します。会員が作成したコンテンツの量によって長くかかる場合があります。</p>]]></value>
+	</item>
+	<item name="about_spammer_comment">
+		<value xml:lang="ko"><![CDATA[이 사이트에서는 회원을 차단하고 글만 옮깁니다. 댓글은 옮기지 않습니다. 이 사이트의 DB에서는 댓글을 옮기는 동안 달린 답글을 지킬 수 없기 때문입니다.]]></value>
+		<value xml:lang="en"><![CDATA[On this site, the user is denied and only the documents are moved. Comments are not moved, because with the database of this site a reply written while a comment is being moved could lose its parent.]]></value>
+		<value xml:lang="jp"><![CDATA[このサイトでは会員を遮断し、コンテンツだけを移動します。コメントは移動しません。このサイトのDBでは、移動中に書かれた返信を守れないためです。]]></value>
 	</item>
 	<item name="btn_spammer_delete_all">
-		<value xml:lang="ko"><![CDATA[모두 삭제]]></value>
-		<value xml:lang="en"><![CDATA[Delete all]]></value>
-		<value xml:lang="jp"><![CDATA[すべて削除]]></value>
+		<value xml:lang="ko"><![CDATA[차단하고 휴지통으로 이동]]></value>
+		<value xml:lang="en"><![CDATA[Deny and move to trash]]></value>
+		<value xml:lang="jp"><![CDATA[遮断してゴミ箱へ移動]]></value>
 	</item>
-	<item name="spammer_move_to_trash">
-		<value xml:lang="ko"><![CDATA[휴지통으로 이동]]></value>
-		<value xml:lang="en"><![CDATA[Move to trash]]></value>
-		<value xml:lang="jp"><![CDATA[ゴミ箱へ移動]]></value>
+	<item name="msg_spammer_deny_failed">
+		<value xml:lang="ko"><![CDATA[회원을 차단하지 못했습니다. 글과 댓글은 옮기지 않았습니다.]]></value>
+		<value xml:lang="en"><![CDATA[The user could not be denied. No documents or comments were moved.]]></value>
+		<value xml:lang="jp"><![CDATA[会員を遮断できませんでした。コンテンツとコメントは移動していません。]]></value>
+	</item>
+	<item name="msg_spammer_left_reply">
+		<value xml:lang="ko"><![CDATA[답글이 달린 댓글 %d개는 그대로 두었습니다. 옮기면 답글이 지워지기 때문입니다.]]></value>
+		<value xml:lang="en"><![CDATA[%d comments with replies were left, because the replies would be deleted.]]></value>
+		<value xml:lang="jp"><![CDATA[返信のあるコメント%d件はそのまま残しました。移動すると返信が削除されるためです。]]></value>
+	</item>
+	<item name="msg_spammer_left_comment">
+		<value xml:lang="ko"><![CDATA[댓글 %d개는 그대로 두었습니다. 이 사이트의 DB에서는 댓글을 옮기는 동안 달린 답글을 지킬 수 없기 때문입니다. 게시판에서 직접 옮겨 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[%d comments were left. With the database of this site, a reply written while a comment is being moved could lose its parent. Please move them in the board.]]></value>
+		<value xml:lang="jp"><![CDATA[コメント%d件はそのまま残しました。このサイトのDBでは、移動中に書かれた返信を守れないためです。掲示板で直接移動してください。]]></value>
+	</item>
+	<item name="msg_spammer_left_failed">
+		<value xml:lang="ko"><![CDATA[글과 댓글 %d개는 휴지통으로 옮기지 못했습니다.]]></value>
+		<value xml:lang="en"><![CDATA[%d documents and comments could not be moved to the trash.]]></value>
+		<value xml:lang="jp"><![CDATA[コンテンツとコメント%d件はゴミ箱へ移動できませんでした。]]></value>
 	</item>
 	<item name="msg_spammer_complete">
 		<value xml:lang="ko"><![CDATA[완료되었습니다.]]></value>

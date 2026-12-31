@@ -45,7 +45,7 @@ class poll_maker extends EditorHandler
 	 */
 	function transHTML($xml_obj)
 	{
-		$poll_srl = $xml_obj->attrs->poll_srl;
+		$poll_srl = (int)$xml_obj->attrs->poll_srl;
 		$skin = $xml_obj->attrs->skin;
 		if(!$skin) $skin = 'default';
 

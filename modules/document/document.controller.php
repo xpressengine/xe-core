@@ -263,7 +263,7 @@ class documentController extends document
 		// Set the read counts and update order.
 		if(!$obj->readed_count) $obj->readed_count = 0;
 		if($isLatest) $obj->update_order = $obj->list_order = $obj->document_srl * -1;
-		else $obj->update_order = $obj->list_order;
+		elseif(!$isRestore || !$obj->update_order) $obj->update_order = $obj->list_order;
 		// Check the status of password hash for manually inserting. Apply hashing for otherwise.
 		if($obj->password && !$obj->password_is_hashed)
 		{
@@ -824,6 +824,21 @@ class documentController extends document
 			return $output;
 		}
 
+		// Set the attachment to be invalid state
+		// It goes before the deletion, so that the document stays and can be trashed again if it fails, even without transactions
+		if($oDocument->hasUploadedFiles())
+		{
+			$args = new stdClass();
+			$args->upload_target_srl = $oDocument->document_srl;
+			$args->isvalid = 'N';
+			$output = executeQuery('file.updateFileValid', $args);
+			if(!$output->toBool())
+			{
+				$oDB->rollback();
+				return $output;
+			}
+		}
+
 		$output = executeQuery('document.deleteDocument', $trash_args);
 		if(!$output->toBool())
 		{
@@ -842,14 +857,6 @@ class documentController extends document
 
 		// remove thumbnails
 		FileHandler::removeDir(sprintf('files/thumbnails/%s',getNumberingPath($obj->document_srl, 3)));
-		// Set the attachment to be invalid state
-		if($oDocument->hasUploadedFiles())
-		{
-			$args = new stdClass();
-			$args->upload_target_srl = $oDocument->document_srl;
-			$args->isvalid = 'N';
-			executeQuery('file.updateFileValid', $args);
-		}
 		// Call a trigger (after)
 		if($output->toBool())
 		{
@@ -892,6 +899,9 @@ class documentController extends document
 		// Call a trigger when the read count is updated (before)
 		$trigger_output = ModuleHandler::triggerCall('document.updateReadedCount', 'before', $oDocument);
 		if(!$trigger_output->toBool()) return $trigger_output;
+
+		// The point module checks the points again each time the document is opened
+		unset($_SESSION['banned_document'][$document_srl]);
 
 		// Pass if read count is increaded on the session information
 		if($_SESSION['readed_document'][$document_srl]) return false;
@@ -2303,7 +2313,8 @@ class documentController extends document
 		$target_module = Context::get('target_module_srl');
 		$module_srl = Context::get('module_srl');
 		if($target_module && !$module_srl) $module_srl = $target_module;
-		$category_srl = Context::get('target_category_srl');
+		$module_srl = (int)$module_srl;
+		$category_srl = (int)Context::get('target_category_srl');
 		$message_content = strip_tags(Context::get('message_content'));
 		if($message_content) $message_content = nl2br($message_content);
 
@@ -2323,29 +2334,15 @@ class documentController extends document
 			if(!$oDocument->isGranted()) return $this->stop('msg_not_permitted');
 		}
 
-		// Send a message
-		if($message_content)
+		// Check everything before anything is changed
+		if($type == 'move' || $type == 'copy')
 		{
-
-			$oCommunicationController = getController('communication');
-
-			$logged_info = Context::get('logged_info');
-
-			$title = cut_str($message_content,10,'...');
-			$sender_member_srl = $logged_info->member_srl;
-
-			foreach($document_items as $oDocument)
-			{
-				if(!$oDocument->get('member_srl') || $oDocument->get('member_srl')==$sender_member_srl) continue;
-
-				if($type=='move') $purl = sprintf("<a href=\"%s\" target=\"_blank\">%s</a>", $oDocument->getPermanentUrl(), $oDocument->getPermanentUrl());
-				else $purl = "";
-				$content = sprintf("<div>%s</div><hr />%s<div style=\"font-weight:bold\">%s</div>%s",$message_content, $purl, $oDocument->getTitleText(), $oDocument->getContent(false, false, false));
-
-				$oCommunicationController->sendMessage($sender_member_srl, $oDocument->get('member_srl'), $title, $content, false);
-			}
+			$output = $this->_checkDocumentTarget($document_items, $module_srl, $category_srl);
+			if(!$output->toBool()) return $output;
 		}
+
 		// Set a spam-filer not to be filtered to spams
+		$avoid_log = !empty($_SESSION['avoid_log']);
 		$oSpamController = getController('spamfilter');
 		$oSpamController->setAvoidLog();
 
@@ -2387,7 +2384,12 @@ class documentController extends document
 			{
 				$document_srl = $document_srl_list[$i];
 				$output = $this->deleteDocument($document_srl, true);
-				if(!$output->toBool()) return new BaseObject(-1, 'fail_to_delete');
+				if(!$output->toBool())
+				{
+					// The previous ones are deleted already
+					$this->_sendManageMessage(array_slice($document_items, 0, $i), $type, $message_content, $avoid_log);
+					return new BaseObject(-1, 'fail_to_delete');
+				}
 			}
 			$oDB->commit();
 			$msg_code = 'success_deleted';
@@ -2402,7 +2404,11 @@ class documentController extends document
 			for($i=0;$i<$document_srl_count;$i++) {
 				$args->document_srl = $document_srl_list[$i];
 				$output = $this->moveDocumentToTrash($args);
-				if(!$output || !$output->toBool()) return new BaseObject(-1, 'fail_to_trash');
+				if(!$output || !$output->toBool())
+				{
+					$oDB->rollback();
+					return new BaseObject(-1, 'fail_to_trash');
+				}
 			}
 			$oDB->commit();
 			$msg_code = 'success_trashed';
@@ -2414,12 +2420,82 @@ class documentController extends document
 			$msg_code = 'success_declare_canceled';
 		}
 
+		$this->_sendManageMessage($document_items, $type, $message_content, $avoid_log);
+
 		$_SESSION['document_management'] = array();
 
 		$this->setMessage($msg_code);
 
 		$returnUrl = Context::get('success_return_url') ? Context::get('success_return_url') : getNotEncodedUrl('', 'module', 'admin', 'act', 'dispDocumentAdminList');
 		$this->setRedirectUrl($returnUrl);
+	}
+
+	/**
+	 * Moving and copying need the manager of both modules, and the category must be one of the target module
+	 * @param array $document_items
+	 * @param int $module_srl
+	 * @param int $category_srl
+	 * @return BaseObject
+	 */
+	private function _checkDocumentTarget($document_items, $module_srl, $category_srl)
+	{
+		if(!$module_srl) return new BaseObject(-1, 'fail_to_move');
+
+		$oDocumentModel = getModel('document');
+		$oModuleModel = getModel('module');
+		$logged_info = Context::get('logged_info');
+
+		$module_info = $oModuleModel->getModuleInfoByModuleSrl($module_srl);
+		if(!$oDocumentModel->isDocumentTarget($module_info, $logged_info))
+		{
+			return new BaseObject(-1, ($logged_info->is_admin == 'Y') ? 'fail_to_move' : 'msg_not_permitted');
+		}
+		if($category_srl && $oDocumentModel->getCategory($category_srl)->module_srl != $module_srl) return new BaseObject(-1, 'msg_invalid_request');
+
+		// isGranted() is TRUE for the author too
+		foreach($document_items as $oDocument)
+		{
+			$source_info = $oModuleModel->getModuleInfoByModuleSrl($oDocument->get('module_srl'));
+			if(!$oModuleModel->getGrant($source_info, $logged_info)->manager) return new BaseObject(-1, 'msg_not_permitted');
+		}
+
+		return new BaseObject();
+	}
+
+	/**
+	 * Tell the authors what was done with their documents
+	 * @param array $document_items
+	 * @param string $type
+	 * @param string $message_content
+	 * @param bool $avoid_log The spam filter setting before the documents were handled
+	 * @return void
+	 */
+	private function _sendManageMessage($document_items, $type, $message_content, $avoid_log)
+	{
+		if(!$message_content) return;
+
+		// The spam filter is turned off for the documents only, not for the messages
+		$current_avoid_log = $_SESSION['avoid_log'];
+		$_SESSION['avoid_log'] = $avoid_log;
+
+		$oCommunicationController = getController('communication');
+
+		$title = cut_str($message_content,10,'...');
+		$logged_info = Context::get('logged_info');
+		$sender_member_srl = $logged_info->member_srl;
+
+		foreach($document_items as $oDocument)
+		{
+			if(!$oDocument->get('member_srl') || $oDocument->get('member_srl')==$sender_member_srl) continue;
+
+			if($type=='move') $purl = sprintf("<a href=\"%s\" target=\"_blank\">%s</a>", $oDocument->getPermanentUrl(), $oDocument->getPermanentUrl());
+			else $purl = "";
+			$content = sprintf("<div>%s</div><hr />%s<div style=\"font-weight:bold\">%s</div>%s",$message_content, $purl, $oDocument->getTitleText(), $oDocument->getContent(false, false, false));
+
+			$oCommunicationController->sendMessage($sender_member_srl, $oDocument->get('member_srl'), $title, $content, false);
+		}
+
+		$_SESSION['avoid_log'] = $current_avoid_log;
 	}
 
 	/**

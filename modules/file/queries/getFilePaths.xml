@@ -1,0 +1,12 @@
+<query id="getFilePaths" action="select">
+    <tables>
+        <table name="files" />
+    </tables>
+    <columns>
+        <column name="uploaded_filename" />
+    </columns>
+    <conditions>
+        <condition operation="in" column="uploaded_filename" var="uploaded_filename" />
+        <condition operation="like_prefix" column="uploaded_filename" var="path" pipe="and" />
+    </conditions>
+</query>

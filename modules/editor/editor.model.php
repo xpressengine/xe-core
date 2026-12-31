@@ -120,7 +120,7 @@ class editorModel extends editor
 		$component_path = sprintf('%s/skins/dreditor/drcomponents/%s/', $this->module_path, $drComponentName);
 
 		$xml_file = sprintf('%sinfo.xml', $component_path);
-		$cache_file = sprintf('./files/cache/editor/dr_%s.%s.php', $drComponentName, $lang_type);
+		$cache_file = sprintf('./files/cache/editor/dr/%s.%s.php', $drComponentName, $lang_type);
 		// Return information after including it after cached xml file exists
 		if(file_exists($cache_file) && file_exists($xml_file) && filemtime($cache_file) > filemtime($xml_file))
 		{
@@ -131,16 +131,17 @@ class editorModel extends editor
 		$oParser = new XmlParser();
 		$xml_doc = $oParser->loadXmlFile($xml_file);
 
+		$component_info = new stdClass();
 		$component_info->component_name = $drComponentName;
-		$component_info->title = $xml_doc->component->title->body;
-		$component_info->description = str_replace('\n', "\n", $xml_doc->component->description->body);
-		$component_info->version = $xml_doc->component->version->body;
-		$component_info->date = $xml_doc->component->date->body;
-		$component_info->homepage = $xml_doc->component->link->body;
-		$component_info->license = $xml_doc->component->license->body;
-		$component_info->license_link = $xml_doc->component->license->attrs->link;
+		$component_info->title = isset($xml_doc->component->title->body) ? $xml_doc->component->title->body : null;
+		$component_info->description = isset($xml_doc->component->description->body) ? str_replace('\n', "\n", $xml_doc->component->description->body) : '';
+		$component_info->version = isset($xml_doc->component->version->body) ? $xml_doc->component->version->body : null;
+		$component_info->date = isset($xml_doc->component->date->body) ? $xml_doc->component->date->body : null;
+		$component_info->homepage = isset($xml_doc->component->link->body) ? $xml_doc->component->link->body : null;
+		$component_info->license = isset($xml_doc->component->license->body) ? $xml_doc->component->license->body : null;
+		$component_info->license_link = isset($xml_doc->component->license->attrs->link) ? $xml_doc->component->license->attrs->link : null;
 
-		$buff = '<?php if(!defined("__XE__")) exit(); ';
+		$buff = '<?php if(!defined("__XE__")) exit(); $xml_info = new stdClass(); ';
 		$buff .= sprintf('$xml_info->component_name = %s;', var_export($component_info->component_name, true));
 		$buff .= sprintf('$xml_info->title = %s;', var_export($component_info->title, true));
 		$buff .= sprintf('$xml_info->description = %s;', var_export($component_info->description, true));
@@ -151,32 +152,36 @@ class editorModel extends editor
 		$buff .= sprintf('$xml_info->license_link = %s;', var_export($component_info->license_link, true));
 
 		// Author information
-		if(!is_array($xml_doc->component->author)) $author_list[] = $xml_doc->component->author;
-		else $author_list = $xml_doc->component->author;
-
-		for($i=0; $i < count($author_list); $i++)
+		if(isset($xml_doc->component->author))
 		{
-			$buff .= sprintf('$xml_info->author['.$i.']->name = %s;', var_export($author_list[$i]->name->body, true));
-			$buff .= sprintf('$xml_info->author['.$i.']->email_address = %s;', var_export($author_list[$i]->attrs->email_address, true));
-			$buff .= sprintf('$xml_info->author['.$i.']->homepage = %s;', var_export($author_list[$i]->attrs->link, true));
+			$author_list = is_array($xml_doc->component->author) ? $xml_doc->component->author : array($xml_doc->component->author);
+			$buff .= '$xml_info->author = array();';
+			for($i = 0; $i < count($author_list); $i++)
+			{
+				$author_name = isset($author_list[$i]->name->body) ? $author_list[$i]->name->body : null;
+				$author_email = isset($author_list[$i]->attrs->email_address) ? $author_list[$i]->attrs->email_address : null;
+				$author_link = isset($author_list[$i]->attrs->link) ? $author_list[$i]->attrs->link : null;
+				$buff .= sprintf('$xml_info->author[%d] = new stdClass();', $i);
+				$buff .= sprintf('$xml_info->author[%d]->name = %s;', $i, var_export($author_name, true));
+				$buff .= sprintf('$xml_info->author[%d]->email_address = %s;', $i, var_export($author_email, true));
+				$buff .= sprintf('$xml_info->author[%d]->homepage = %s;', $i, var_export($author_link, true));
+			}
 		}
 
 		// List extra variables (text type only in the editor component)
-		$extra_vars = $xml_doc->component->extra_vars->var;
-		if($extra_vars)
+		if(isset($xml_doc->component->extra_vars->var))
 		{
-			if(!is_array($extra_vars)) $extra_vars = array($extra_vars);
-			foreach($extra_vars as $key => $val)
+			$extra_vars = is_array($xml_doc->component->extra_vars->var) ? $xml_doc->component->extra_vars->var : array($xml_doc->component->extra_vars->var);
+			$buff .= '$xml_info->extra_vars = new stdClass();';
+			foreach($extra_vars as $val)
 			{
-				unset($obj);
-				$key = $val->attrs->name;
-				$title = $val->title->body;
-				$description = $val->description->body;
-				$xml_info->extra_vars->{$key}->title = $title;
-				$xml_info->extra_vars->{$key}->description = $description;
-
-				$buff .= sprintf('$xml_info->extra_vars->%s->%s = %s;', $key, 'title', var_export($title));
-				$buff .= sprintf('$xml_info->extra_vars->%s->%s = %s;', $key, 'description', var_export($description));
+				$key = isset($val->attrs->name) ? (string)$val->attrs->name : '';
+				if($key === '') continue;
+				$fields = array(
+					'title' => isset($val->title->body) ? $val->title->body : null,
+					'description' => isset($val->description->body) ? $val->description->body : null,
+				);
+				$buff .= sprintf('$xml_info->extra_vars->{%s} = (object)%s;', var_export($key, true), var_export($fields, true));
 			}
 		}
 

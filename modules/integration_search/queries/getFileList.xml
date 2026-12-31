@@ -1,0 +1,65 @@
+<query id="getFileList" action="select">
+    <tables>
+        <table name="files" alias="files" />
+        <table name="comments" alias="comments" type="left join">
+            <conditions>
+                <condition operation="equal" column="files.upload_target_srl" default="comments.comment_srl" />
+            </conditions>
+        </table>
+        <table name="documents" alias="documents" type="left join">
+            <conditions>
+                <condition operation="equal" column="files.upload_target_srl" default="documents.document_srl" />
+            </conditions>
+        </table>
+        <table name="documents" alias="comment_documents" type="left join">
+            <conditions>
+                <condition operation="equal" column="comments.document_srl" default="comment_documents.document_srl" />
+            </conditions>
+        </table>
+    </tables>
+    <columns>
+        <column name="files.*" />
+    </columns>
+    <conditions>
+        <condition operation="in" column="files.module_srl" var="module_srl" />
+        <condition operation="notin" column="files.module_srl" var="exclude_module_srl" pipe="and" />
+        <condition operation="equal" column="files.isvalid" default="Y" pipe="and" />
+        <condition operation="equal" column="files.direct_download" var="direct_download" pipe="and" />
+        <condition operation="like" column="files.source_filename" var="search_keyword" pipe="and" />
+        <group pipe="and">
+            <condition operation="null" column="documents.document_srl" default="NULL" />
+            <condition operation="equal" column="documents.status" default="PUBLIC" pipe="or" />
+        </group>
+        <group pipe="and">
+            <condition operation="null" column="documents.document_srl" default="NULL" />
+            <condition operation="notin" column="documents.module_srl" var="hidden_module_srl" notnull="notnull" pipe="or" />
+        </group>
+        <group pipe="and">
+            <condition operation="null" column="comments.comment_srl" default="NULL" />
+            <condition operation="equal" column="comments.is_secret" default="N" pipe="or" />
+        </group>
+        <group pipe="and">
+            <condition operation="null" column="comments.comment_srl" default="NULL" />
+            <condition operation="equal" column="comments.status" default="1" pipe="or" />
+        </group>
+        <group pipe="and">
+            <condition operation="null" column="comments.comment_srl" default="NULL" />
+            <condition operation="equal" column="comment_documents.status" default="PUBLIC" pipe="or" />
+        </group>
+        <group pipe="and">
+            <condition operation="null" column="comments.comment_srl" default="NULL" />
+            <condition operation="notin" column="comment_documents.module_srl" var="hidden_module_srl" notnull="notnull" pipe="or" />
+        </group>
+        <group pipe="and">
+            <condition operation="notnull" column="documents.document_srl" default="NULL" />
+            <condition operation="notnull" column="comments.comment_srl" default="NULL" pipe="or" />
+            <condition operation="notin" column="files.module_srl" var="hidden_module_srl" notnull="notnull" pipe="or" />
+        </group>
+    </conditions>
+    <navigation>
+        <index var="sort_index" default="file_srl" order="desc" />
+        <list_count var="list_count" default="20" />
+        <page_count var="page_count" default="10" />
+        <page var="page" default="1" />
+    </navigation>
+</query>

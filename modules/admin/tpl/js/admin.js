@@ -1731,6 +1731,12 @@ jQuery(function($){
 					});
 					$anchor.children('span').html(current_lang_value);
 
+					// The manager of a module gets a new phrase, because others can use the old one
+					if(data.name != $anchor.data('lang_code')){
+						$anchor.data('lang_code', data.name);
+						alert(data.message);
+					}
+
 					$g11n_search.find('.cancel').trigger('click');
 					$this.find('.useit').trigger('click');
 				});

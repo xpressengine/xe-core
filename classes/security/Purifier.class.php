@@ -5,9 +5,31 @@ class Purifier
 {
 
 	private $_cacheDir;
+	private $_settings;
 	private $_htmlPurifier;
-	private $_config;
-	private $_def;
+
+	/**
+	 * Attributes which the default editor components save, except the standard ones of HTML.
+	 * Raise HTML.DefinitionRev in _createPurifier() when this list changes.
+	 */
+	private $_componentAttrs = array(
+		'editor_component' => 'CDATA',
+		'data-file-srl' => 'CDATA',
+		// image_link
+		'link_url' => 'URI',
+		'open_window' => 'CDATA',
+		'margin' => 'CDATA',
+		// image_gallery
+		'gallery_style' => 'CDATA',
+		'gallery_align' => 'CDATA',
+		'border_thickness' => 'CDATA',
+		'border_color' => 'CDATA',
+		'bg_color' => 'CDATA',
+		'images_list' => 'CDATA',
+		// poll_maker
+		'poll_srl' => 'CDATA',
+		'skin' => 'CDATA',
+	);
 
 	public function __construct()
 	{
@@ -17,7 +39,18 @@ class Purifier
 		require_once _XE_PATH_ . 'classes/security/htmlpurifier/library/HTMLPurifier.auto.php';
 		require_once 'HTMLPurifier.func.php';
 
-		$this->_setConfig();
+		$this->_settings = array(
+			'HTML.TidyLevel' => 'light',
+			'Output.FlashCompat' => TRUE,
+			'HTML.SafeObject' => TRUE,
+			'HTML.SafeEmbed' => TRUE,
+			'HTML.SafeIframe' => TRUE,
+			'URI.SafeIframeRegexp' => $this->_getWhiteDomainRegx(),
+			'Cache.SerializerPath' => $this->_cacheDir,
+			'Attr.AllowedFrameTargets' => array('_blank'),
+			// @see https://github.com/xpressengine/xe-core/issues/2138
+			'Attr.IDPrefix' => 'user_content_',
+		);
 	}
 
 	public function getInstance()
@@ -29,126 +62,98 @@ class Purifier
 		return $GLOBALS['__PURIFIER_INSTANCE__'];
 	}
 
-	private function _setConfig()
-	{
-		$whiteDomainRegex = $this->_getWhiteDomainRegx();
-		//$allowdClasses = array('emoticon');
-
-		$this->_config = HTMLPurifier_Config::createDefault();
-		$this->_config->autoFinalize = false;
-		$this->_config->set('HTML.TidyLevel', 'light');
-		$this->_config->set('Output.FlashCompat', TRUE);
-		$this->_config->set('HTML.SafeObject', TRUE);
-		$this->_config->set('HTML.SafeEmbed', TRUE);
-		$this->_config->set('HTML.SafeIframe', TRUE);
-		$this->_config->set('URI.SafeIframeRegexp', $whiteDomainRegex);
-		$this->_config->set('Cache.SerializerPath', $this->_cacheDir);
-		$this->_config->set('Attr.AllowedFrameTargets', array('_blank'));
-
-		// @see https://github.com/xpressengine/xe-core/issues/2138
-		$this->_config->set('Attr.IDPrefix', 'user_content_');
-
-		$this->_def = $this->_config->getHTMLDefinition(TRUE);
-		$this->_def->addAttribute('iframe', 'allowfullscreen', 'Text');
-	}
-
 	public function setConfig($name, $value)
 	{
-		if($this->_config->isFinalized()) return;
+		if(isset($this->_settings[$name]) && $this->_settings[$name] === $value) return;
 
-		$this->_config->set($name, $value);
+		// HTMLPurifier keeps using some of the old values after a change. Create it again
+		$this->_settings[$name] = $value;
+		$this->_htmlPurifier = NULL;
 	}
 
-	private function _setDefinition(&$content)
+	private function _getPurifier()
 	{
-		// add attribute for edit component
-		$editComponentAttrs = $this->_searchEditComponent($content);
-		if(is_array($editComponentAttrs))
+		if(!$this->_htmlPurifier)
 		{
-			foreach($editComponentAttrs AS $k => $v)
-			{
-				$this->_def->addAttribute('img', $v, 'CDATA');
-				$this->_def->addAttribute('div', $v, 'CDATA');
-			}
+			$this->_htmlPurifier = $this->_createPurifier();
 		}
-
-		// add attribute for widget component
-		$widgetAttrs = $this->_searchWidget($content);
-		if(is_array($widgetAttrs))
-		{
-			foreach($widgetAttrs AS $k => $v)
-			{
-				$this->_def->addAttribute('img', $v, 'CDATA');
-			}
-		}
+		return $this->_htmlPurifier;
 	}
 
-	/**
-	 * Search attribute of edit component tag
-	 * @param string $content
-	 * @return array
-	 */
-	private function _searchEditComponent($content)
+	private function _createPurifier($externalAttrs = array())
 	{
-		preg_match_all('!<(?:(div)|img)([^>]*)editor_component=([^>]*)>(?(1)(.*?)</div>)!is', $content, $m);
-
-		$attributeList = array();
-		if(is_array($m[2]))
+		$config = HTMLPurifier_Config::createDefault();
+		foreach($this->_settings as $name => $value)
 		{
-			foreach($m[2] as $key => $value)
-			{
-				unset($script, $m2);
-				$script = " {$m[2][$key]} editor_component={$m[3][$key]}";
+			$config->set($name, $value);
+		}
 
-				if(preg_match_all('/([a-z0-9_-]+)="([^"]+)"/is', $script, $m2))
+		if($externalAttrs)
+		{
+			// The names come from the content. Do not save a cache file for each of them
+			$definition = $config->getHTMLDefinition(TRUE);
+		}
+		else
+		{
+			// NULL if the definition is in the cache already
+			$config->set('HTML.DefinitionID', 'xe');
+			$config->set('HTML.DefinitionRev', 1);
+			$definition = $config->maybeGetRawHTMLDefinition();
+		}
+
+		if($definition)
+		{
+			$definition->addAttribute('iframe', 'allowfullscreen', 'Text');
+			foreach(array('img', 'div') as $tag)
+			{
+				$attrs = isset($externalAttrs[$tag]) ? $externalAttrs[$tag] : array();
+				foreach($this->_componentAttrs + $attrs as $name => $type)
 				{
-					foreach($m2[1] as $value2)
-					{
-						//SECISSUE check style attr
-						if($value2 == 'style')
-						{
-							continue;
-						}
-						$attributeList[] = $value2;
-					}
+					$definition->addAttribute($tag, $name, $type);
 				}
 			}
 		}
 
-		return array_unique($attributeList);
+		return new HTMLPurifier($config);
 	}
 
 	/**
-	 * Search edit component tag
+	 * Search attributes of the installed editor components other than the default ones.
+	 * XE does not know their names in advance.
 	 * @param string $content
-	 * @return array
+	 * @return array tag => array(name => type)
 	 */
-	private function _searchWidget(&$content)
+	private function _searchExternalAttrs($content)
 	{
-		preg_match_all('!<(?:(div)|img)([^>]*)class="zbxe_widget_output"([^>]*)>(?(1)(.*?)</div>)!is', $content, $m);
+		$attrs = array();
+		if(!preg_match_all('/<(div|img)\s[^>]*?\beditor_component="([a-z0-9_-]+)"[^>]*>/i', $content, $m, PREG_SET_ORDER)) return $attrs;
 
-		$attributeList = array();
-		if(is_array($m[3]))
+		foreach($m as $match)
 		{
-			$content = str_replace('<img class="zbxe_widget_output"', '<img src="" class="zbxe_widget_output"', $content);
+			$tag = strtolower($match[1]);
+			$component = $match[2];
+			if(in_array($component, array('emoticon', 'image_gallery', 'image_link', 'poll_maker'))) continue;
+			if(!file_exists(_XE_PATH_ . "modules/editor/components/{$component}/{$component}.class.php")) continue;
 
-			foreach($m[3] as $key => $value)
+			$info = $this->_getPurifier()->config->getHTMLDefinition()->info;
+			preg_match_all('/([a-z0-9_-]+)="/i', $match[0], $names);
+			foreach($names[1] as $name)
 			{
-				if (preg_match_all('/([a-z0-9_-]+)="([^"]+)"/is', $m[3][$key], $m2))
+				$name = strtolower($name);
+				// Event handlers, directives of frontend libraries, widgets and requests which are not checked like src
+				if(preg_match('/^(?:on|widget$|srcset$|(?!data-).*-)/', $name)) continue;
+				// HTMLPurifier checks the values of the attributes it knows
+				if(isset($info[$tag]->attr[$name])) continue;
+				$attrs[$tag][$name] = 'CDATA';
+				// Check src, width and others in div like those in img
+				if(isset($info['img']->attr[$name]))
 				{
-					foreach($m2[1] as $value2)
-					{
-						//SECISSUE check style attr
-						if($value2 == 'style')
-						{
-							continue;
-						}
-						$attributeList[] = $value2;
-					}
+					$attrs[$tag][$name] = clone $info['img']->attr[$name];
+					$attrs[$tag][$name]->required = FALSE;
 				}
 			}
 		}
-		return array_unique($attributeList);
+		return $attrs;
 	}
 
 	private function _getWhiteDomainRegx()
@@ -176,10 +181,10 @@ class Purifier
 
 	public function purify(&$content)
 	{
-		$this->_setDefinition($content);
-		$this->_htmlPurifier = new HTMLPurifier($this->_config);
+		$externalAttrs = $this->_searchExternalAttrs($content);
+		$oPurifier = $externalAttrs ? $this->_createPurifier($externalAttrs) : $this->_getPurifier();
 
-		$content = $this->_htmlPurifier->purify($content);
+		$content = $oPurifier->purify($content);
 	}
 
 }

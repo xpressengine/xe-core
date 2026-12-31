@@ -764,7 +764,8 @@ class documentAdminController extends document
 		$args->description = $message_content;
 		$args->document_srl = $document_srl;
 
-		$oDocumentController->moveDocumentToTrash($args);
+		$output = $oDocumentController->moveDocumentToTrash($args);
+		if(!$output || !$output->toBool()) return new BaseObject(-1, 'msg_error_occured');
 
 		$returnUrl = Context::get('success_return_url');
 		if(!$returnUrl)	
@@ -885,21 +886,43 @@ class documentAdminController extends document
 	 * Restore document from trash module, called by trash module
 	 * This method is passived
 	 * @param object|array $originObject
+	 * @param bool $is_resumed TRUE if an earlier restore was interrupted and may have written the document
 	 * @return object
 	 */
-	function restoreTrash($originObject)
+	function restoreTrash($originObject, $is_resumed = FALSE)
 	{
 		if(is_array($originObject)) $originObject = (object)$originObject;
 
 		$oDocumentController = getController('document');
-		$oDocumentModel = getModel('document');
 
 		$oDB = &DB::getInstance();
 		$oDB->begin();
 
 		// Trash contains the saved document fields, including the original guest hash.
 		if(!empty($originObject->password)) $originObject->password_is_hashed = true;
-		$output = $oDocumentController->insertDocument($originObject, false, true, false);
+		$is_written = FALSE;
+		if($is_resumed)
+		{
+			$args = new stdClass();
+			$args->document_srl = $originObject->document_srl;
+			$output = $oDB->executeQuery('document.getDocument', $args, array('document_srl', 'module_srl', 'category_srl', 'last_update'), 'master_for_update');
+			if(!$output->toBool())
+			{
+				$oDB->rollback();
+				return $output;
+			}
+			$is_written = !empty($output->data);
+			if($is_written)
+			{
+				// insertDocument() writes the counts after the post
+				require_once _XE_PATH_ . 'modules/comment/comment.class.php';
+				$written = $output->data;
+				$written->comment_count = comment::countForLockedDocument($written);
+				$output = isset($written->comment_count) ? executeQuery('document.updateCommentCount', $written) : new BaseObject(-1, 'msg_invalid_request');
+				if($output->toBool() && $written->category_srl) $oDocumentController->updateCategoryCount($written->module_srl, $written->category_srl);
+			}
+		}
+		if(!$is_written) $output = $oDocumentController->insertDocument($originObject, false, true, false);
 		if(!$output->toBool())
 		{
 			$oDB->rollback();
@@ -907,14 +930,20 @@ class documentAdminController extends document
 		}
 
 		//FILE restore
-		$oDocument = $oDocumentModel->getDocument($originObject->document_srl);
 		// If the post was not temorarily saved, set the attachment's status to be valid
-		if($oDocument->hasUploadedFiles() && $originObject->member_srl != $originObject->module_srl)
+		// Do not read the post here. A slave may not have it yet
+		if($originObject->member_srl != $originObject->module_srl)
 		{
 			$args = new stdClass();
-			$args->upload_target_srl = $oDocument->document_srl;
+			$args->upload_target_srl = $originObject->document_srl;
 			$args->isvalid = 'Y';
 			$output = executeQuery('file.updateFileValid', $args);
+			if($output->toBool())
+			{
+				// They may have been uploaded under a module which has been deleted since then
+				$args->module_srl = $is_written ? $written->module_srl : $originObject->module_srl;
+				$output = executeQuery('file.updateFileModule', $args);
+			}
 			if(!$output->toBool())
 			{
 				$oDB->rollback();
@@ -948,9 +977,19 @@ class documentAdminController extends document
 		$oDocument = new documentItem();
 		$oDocument->setAttribute($originObject);
 
+		// A failed move without transactions can leave a copy in the trash. Remove only the copy
+		// The model can still have a moved document in the cache, so ask the master database
+		$args = new stdClass();
+		$args->document_srl = $oDocument->get('document_srl');
+		$output = DB::getInstance()->executeQuery('document.getDocument', $args, array('document_srl'), 'master');
+		if(!$output->toBool() || $output->data) return $output;
+
 		$oDocumentController = getController('document');
 		$output = $oDocumentController->deleteDocument($oDocument->get('document_srl'), true, true, $oDocument);
-		return $output;
+		if(!$output->toBool()) return $output;
+
+		// This can be an old copy of a post which was moved to another module after that
+		return executeQuery('document.deleteExtraVarsOfDocument', $args);
 	}
 }
 /* End of file document.admin.controller.php */

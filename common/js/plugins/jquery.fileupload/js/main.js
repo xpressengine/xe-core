@@ -202,6 +202,8 @@
 					}
 				}
 			};
+			// Without the virtual site, the module is searched in the main site. If mid is the same as vid, mid alone finds the site
+			if(window.xeVid && window.xeVid.toLowerCase() !== String(window.current_mid).toLowerCase()) settings.formData.vid = window.xeVid;
 			window.enforce_ssl = currentEnforce_ssl;
 
 

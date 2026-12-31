@@ -160,6 +160,9 @@
 
 			$.ajax(ajaxopts);
 		} else if(embedProvider.templateRegex) {
+			// replace() below would return the address itself, which is then requested as a script or added as HTML
+			if(externalUrl.search(embedProvider.templateRegex) !== 0) return;
+
 			if(embedProvider.embedtag.tag !== '') {
 				var flashvars = embedProvider.embedtag.flashvars || '';
 				var tag = embedProvider.embedtag.tag || 'embed';
@@ -339,7 +342,8 @@
 	$.fn.oembed.getOEmbedProvider = function (url) {
 		for(var i = 0; i < $.fn.oembed.providers.length; i++) {
 			for(var j = 0, l = $.fn.oembed.providers[i].urlschemes.length; j < l; j++) {
-				var regExp = new RegExp($.fn.oembed.providers[i].urlschemes[j], "i");
+				// Match from the host. The address of another site may have the name of the provider in its path
+				var regExp = new RegExp('^(?:(?:https?:)?//(?:[\\w-]+\\.)*|(?=https?://))(?:' + $.fn.oembed.providers[i].urlschemes[j] + ')', "i");
 				if(url.match(regExp) !== null) return $.fn.oembed.providers[i];
 			}
 		}
@@ -800,7 +804,7 @@
 				height: '350'
 			}
 		}),
-		new $.fn.oembed.OEmbedProvider("googlecalendar", "rich", ["www.google.com/calendar/embed?.+"], "$1", {
+		new $.fn.oembed.OEmbedProvider("googlecalendar", "rich", ["www\\.google\\.com/calendar/embed?.+"], "$1", {
 			templateRegex: /(.*)/,
 			embedtag: {
 				tag: 'iframe',
@@ -824,7 +828,7 @@
 				height: '300'
 			}
 		}),
-		new $.fn.oembed.OEmbedProvider("jotform", "rich", ["form.jotform.co/form/.+"], "$1?", {
+		new $.fn.oembed.OEmbedProvider("jotform", "rich", ["form\\.jotform\\.co/form/.+"], "$1?", {
 			templateRegex: /(.*)/,
 			embedtag: {
 				tag: 'iframe',

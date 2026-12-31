@@ -334,6 +334,10 @@
 	<item name="msg_not_allowed_filetype">
 		<value xml:lang="ko"><![CDATA[업로드할 수 없는 파일 형식입니다.]]></value>
 	</item>
+	<item name="msg_file_owner_unknown">
+		<value xml:lang="ko"><![CDATA[첨부 파일이 다른 게시판의 글에 쓰이는지 확인하지 못해 중단했습니다. 첨부 파일은 지우지 않았습니다. 잠시 후 다시 시도해 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[Stopped because the attached files could not be checked for use in posts of other boards. No attached files were deleted. Please try again later.]]></value>
+	</item>
 	<item name="msg_file_not_found">
 		<value xml:lang="ko"><![CDATA[요청한 파일을 찾을 수 없습니다.]]></value>
 		<value xml:lang="en"><![CDATA[Could not find requested file.]]></value>

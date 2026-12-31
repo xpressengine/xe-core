@@ -9,9 +9,10 @@
 	</columns>
 	<conditions>
 		<condition operation="equal" column="member_srl" var="member_srl" filter="number" notnull="notnull" />
+		<condition operation="below" column="comment_srl" var="last_comment_srl" pipe="and" />
 	</conditions>
 	<navigation>
-		<index var="list_order" default="list_order" order="asc" />
+		<index var="list_order" default="list_order" order="order_type" />
 		<list_count var="list_count" default="20" />
 		<page_count var="page_count" default="10" />
 		<page var="page" default="1" />

@@ -58,6 +58,63 @@ class FuncIncTest extends \Codeception\TestCase\Test
             array(
                 "<img src=\"?pam=act&a\nct  =\r\n\tdispLayoutPreview\" alt=\"dummy\" />",
                 '<img alt="dummy" />'
+            ),
+            // an entity written as text stays text
+            array(
+                '<img src="a.jpg" alt="&amp;#62;&amp;#60;img src=\'b.jpg\' editor_component=\'image_link\'&amp;#62;" />',
+                '<img src="a.jpg" alt="&amp;#62;&amp;#60;img src=\'b.jpg\' editor_component=\'image_link\'&amp;#62;" />'
+            ),
+            array(
+                '<a href="&amp;#X6A;avascript:alert(1)">a</a>',
+                '<a href="&amp;#X6A;avascript:alert(1)">a</a>'
+            ),
+            array(
+                '<p title="A &amp; B">&amp;lt;b&amp;gt; &lt;b&gt; &amp;nbsp;</p>',
+                '<p title="A &amp; B">&amp;lt;b&amp;gt; &lt;b&gt; &amp;nbsp;</p>'
+            ),
+            array(
+                '<img src="a.jpg" alt="a" editor_component="image_link" title="&amp;#62;&amp;#60;img src=b.jpg&amp;#62;" />',
+                '<img src="a.jpg" alt="a" editor_component="image_link" title="&amp;#62;&amp;#60;img src=b.jpg&amp;#62;" />'
+            ),
+            // editor components
+            array(
+                '<img src="a.jpg" alt="a" editor_component="image_link" data-file-srl="1" link_url="https://example.com/?a=1&amp;b=2" open_window="Y" margin="5" />',
+                '<img src="a.jpg" alt="a" editor_component="image_link" data-file-srl="1" link_url="https://example.com/?a=1&amp;b=2" open_window="Y" margin="5" />'
+            ),
+            array(
+                '<img src="a.gif" alt="a" editor_component="image_gallery" gallery_style="list" gallery_align="left" border_thickness="1" border_color="ff0000" bg_color="00ff00" images_list="files/a.jpg files/b.jpg" />',
+                '<img src="a.gif" alt="a" editor_component="image_gallery" gallery_style="list" gallery_align="left" border_thickness="1" border_color="ff0000" bg_color="00ff00" images_list="files/a.jpg files/b.jpg" />'
+            ),
+            array(
+                '<img src="a.gif" alt="a" editor_component="poll_maker" poll_srl="12" skin="default" />',
+                '<img src="a.gif" alt="a" editor_component="poll_maker" poll_srl="12" skin="default" />'
+            ),
+            // names which are not in the list of the components
+            array(
+                '<img src="a.jpg" alt="a" editor_component="image_link" onclick="a()" OnError="a()" ng-init="a()" V-HTML="a" id="a" zz_key="a" widget="content" />',
+                '<img src="a.jpg" alt="a" editor_component="image_link" />'
+            ),
+            array(
+                '<div editor_component="not_installed" onclick="a()" zz_key="a">text</div>',
+                '<div editor_component="not_installed">text</div>'
+            ),
+            // link_url is checked like href
+            array(
+                '<div editor_component="image_link" link_url="javascript:alert(1)">text</div>',
+                '<div editor_component="image_link">text</div>'
+            ),
+            array(
+                '<img src="a.jpg" alt="a" editor_component="image_link" LINK_URL="Java&#x09;Script&#58;alert(1)" />',
+                '<img src="a.jpg" alt="a" editor_component="image_link" />'
+            ),
+            array(
+                '<div editor_component="image_link" link_url="index.php?mid=a&amp;act=dispLayoutPreview">text</div>',
+                '<div editor_component="image_link">text</div>'
+            ),
+            // issue #2278, #2236
+            array(
+                '<a href="https://example.com/">a</a><iframe src="https://www.youtube.com/embed/a" allowfullscreen=""></iframe>',
+                '<a href="https://example.com/" rel="nofollow">a</a><iframe src="https://www.youtube.com/embed/a" allowfullscreen=""></iframe>'
             )
         );
     }
@@ -69,5 +126,23 @@ class FuncIncTest extends \Codeception\TestCase\Test
     {
         $result = removeHackTag($source);
         $this->assertEquals($result, $expected);
+    }
+
+    public function testGetRequestUriByServerEnviroment()
+    {
+        $uri = isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : null;
+        $expected = array(
+            '/xe/board?page=2&search_keyword=%ED%95%9C//a' => '/xe/board?page=2&search_keyword=%ED%95%9C//a',
+            '/a"b<c>' => '/abc',
+            '//' => '/',
+            '///index.php?mid=a' => '/index.php?mid=a',
+            '/"/other.example/' => '/other.example/',
+        );
+        foreach($expected as $source => $result)
+        {
+            $_SERVER['REQUEST_URI'] = $source;
+            $this->assertSame($result, getRequestUriByServerEnviroment(), $source);
+        }
+        $_SERVER['REQUEST_URI'] = $uri;
     }
 }

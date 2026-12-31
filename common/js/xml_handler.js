@@ -13,7 +13,7 @@ var show_waiting_message = true;
 	* @brief exec_xml
 	* @author XEHub (developers@xpressengine.com)
 	**/
-	$.exec_xml = window.exec_xml = function(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj, oncomplete) {
+	$.exec_xml = window.exec_xml = function(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj, oncomplete, onerror) {
 		function finish() {
 			if(!$.isFunction(oncomplete)) return;
 			var callback = oncomplete;
@@ -21,14 +21,14 @@ var show_waiting_message = true;
 			callback();
 		}
 		try {
-			return sendXml(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj, finish);
+			return sendXml(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj, finish, onerror);
 		} catch(e) {
 			finish();
 			throw e;
 		}
 	};
 
-	function sendXml(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj, finish) {
+	function sendXml(module, act, params, callback_func, response_tags, callback_func_arg, fo_obj, finish, onerror) {
 		var xml_path = request_uri+"index.php";
 		if(!params) params = {};
 
@@ -138,6 +138,12 @@ var show_waiting_message = true;
 			});
 
 			if(ret.error != '0') {
+				// A background request can report its own failure without interrupting the user.
+				if($.isFunction(onerror)) {
+					onerror(ret);
+					return null;
+				}
+
 				if ($.isFunction($.exec_xml.onerror)) {
 					return $.exec_xml.onerror(module, act, ret, callback_func, response_tags, callback_func_arg, fo_obj);
 				}

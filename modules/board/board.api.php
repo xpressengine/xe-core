@@ -18,7 +18,7 @@ class boardAPI extends board {
 	 * @brief notice list
 	 **/
 	function dispBoardNoticeList(&$oModule) {
-		 $oModule->add('notice_list',$this->arrangeContentList(Context::get('notice_list'), $oModule->grant));
+		 $oModule->add('notice_list',$this->arrangeContentList(Context::get('notice_list'), $oModule->grant, $oModule->module_srl, $oModule->consultation));
 	}
 
 
@@ -27,7 +27,7 @@ class boardAPI extends board {
 	 **/
 	function dispBoardContentList(&$oModule) {
 		$api_type = Context::get('api_type');
-		$document_list = $this->arrangeContentList(Context::get('document_list'), $oModule->grant);
+		$document_list = $this->arrangeContentList(Context::get('document_list'), $oModule->grant, $oModule->module_srl, $oModule->consultation);
 
 		if($api_type =='summary')
 		{
@@ -75,7 +75,7 @@ class boardAPI extends board {
 	 **/
 	function dispBoardContentFileList(&$oModule) {
 		$oDocument = Context::get('oDocument');
-		if($oDocument->isAccessible())
+		if($oDocument && $oDocument->isAccessible() && $oDocument->isReadable($oModule->grant, $oModule->consultation))
 		{
 			$oModule->add('file_list', $this->arrangeFile(Context::get('file_list')));
 		}
@@ -102,22 +102,18 @@ class boardAPI extends board {
 
 	/**
 	 * @param object $grant Grants of the user on the board. If given, only the documents the user can view get their content.
+	 * @param int $module_srl The board. An addon can add the documents of other boards to the list.
+	 * @param bool $consultation Whether the consultation function of the board limits the user
 	 **/
-	function arrangeContentList($content_list, $grant = null) {
+	function arrangeContentList($content_list, $grant = null, $module_srl = 0, $consultation = null) {
 		$output = array();
 		if(count($content_list)) {
-			foreach($content_list as $key => $val) $output[] = $this->arrangeContent($val, !$grant || $this->isReadableDocument($val, $grant));
+			foreach($content_list as $key => $val) {
+				$is_own = $val->get('module_srl') == $module_srl;
+				$output[] = $this->arrangeContent($val, !$grant || $val->isReadable($is_own ? $grant : null, $is_own ? $consultation : null));
+			}
 		}
 		return $output;
-	}
-
-
-	/**
-	 * @brief Use the same conditions as boardView::dispBoardContentView(). The list query applies the consultation function.
-	 **/
-	function isReadableDocument($oDocument, $grant) {
-		if($grant->view && !$oDocument->isSecret() && $oDocument->getStatus() != 'TEMP') return true;
-		return $oDocument->isGranted();
 	}
 
 
@@ -146,7 +142,7 @@ class boardAPI extends board {
 			$t_height = Context::get('thumbnail_height');
 			$t_type   = Context::get('thumbnail_type');
 
-			if ($t_width && $t_height && $t_type && $content->thumbnailExists($t_width, $t_height, $t_type)) {
+			if ($is_readable && $t_width && $t_height && $t_type && $content->thumbnailExists($t_width, $t_height, $t_type)) {
 				$output->thumbnail_src = $content->getThumbnail($t_width, $t_height, $t_type);
 			}
 		}

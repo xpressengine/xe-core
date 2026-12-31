@@ -72,7 +72,6 @@
         var link_url = $form.find('#link_url').val();
         var open_window = 'N';
 
-        if(link_url) link_url = link_url.replace(/&/ig,'&amp;').replace(/</ig,'&lt;').replace(/>/ig,'&gt;');
         if($form.find('#open_window').attr('checked')) open_window = 'Y';
 
         var url = $form.find('#image_url').val();

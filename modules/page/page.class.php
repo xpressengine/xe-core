@@ -8,6 +8,17 @@
 class page extends ModuleObject
 {
 	/**
+	 * @brief Check whether the page can show an article to the user
+	 * Everyone who can open the page can read its own article. An article of another module follows the grants on that module.
+	 */
+	function isReadableArticle($oDocument)
+	{
+		if(!$oDocument->isExists() || $oDocument->get('module_srl') == $this->module_info->module_srl) return true;
+
+		return $oDocument->isReadable();
+	}
+
+	/**
 	 * @brief Implement if additional tasks are necessary when installing
 	 */
 	function moduleInstall()

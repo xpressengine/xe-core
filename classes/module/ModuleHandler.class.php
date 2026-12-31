@@ -233,11 +233,22 @@ class ModuleHandler extends Handler
 
 			if($host && ($host !== $defaultHost && ($host !== $site_module_info->domain || $host !== $siteDomain)))
 			{
+				// An addon may have stored this address for the next request already
+				$_SESSION['XE_VALIDATOR_RETURN_URL'] = '';
 				throw new Exception('msg_default_url_is_null');
 			}
 			else if((!$host || !$urlInfo || !$urlInfo['scheme']) && preg_match("/^(https?|[a-z0-9])+\:(\/)*/i", urldecode($url)))
 			{
+				$_SESSION['XE_VALIDATOR_RETURN_URL'] = '';
 				throw new exception('msg_invalid_request');
+			}
+
+			// The host checked above must be the one that a browser opens
+			$browserHost = Security::getHostOfUrl($url);
+			if($browserHost !== NULL && (!$host || $browserHost !== strtolower($host)) && $browserHost !== strtolower((string)$defaultHost))
+			{
+				$_SESSION['XE_VALIDATOR_RETURN_URL'] = '';
+				throw new Exception('msg_invalid_request');
 			}
 		}
 

@@ -346,8 +346,14 @@ class Context
 			);
 		}
 
-		if($sess = $_POST[session_name()]) session_id($sess);
 		session_start();
+
+		// A login has moved to a session with a new ID. See memberController::_renewSession()
+		if(isset($_SESSION['session_renewed']) && $_SESSION['session_renewed']['time'] < $_SERVER['REQUEST_TIME'] - 60)
+		{
+			// Keep the record for a login that was sent twice
+			$_SESSION = array('session_expired' => $_SESSION['session_renewed']);
+		}
 
 		// set authentication information in Context and session
 		if(self::isInstalled())
