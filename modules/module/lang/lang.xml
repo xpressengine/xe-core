@@ -1110,6 +1110,11 @@ Le module [Administration des Modules] montera tous les modules installés et vo
 			<value xml:lang="jp"><![CDATA[設定>一般]]></value>
 		</item>
 	</item>
+	<item name="msg_multilingual_copied">
+		<value xml:lang="ko"><![CDATA[다른 곳에서도 쓰는 문구일 수 있어 새 문구로 저장했습니다. 지금 화면의 설정을 저장하면 이 칸에만 적용됩니다.]]></value>
+		<value xml:lang="en"><![CDATA[This text may be used elsewhere, so it was saved as a new one. It will be used only in this field after you save the settings on this screen.]]></value>
+		<value xml:lang="jp"><![CDATA[他の場所でも使われている可能性があるため、新しいテキストとして保存しました。この画面の設定を保存すると、この欄にだけ適用されます。]]></value>
+	</item>
 	<item name="about_multilingual_search_result">
 		<value xml:lang="ko"><![CDATA[<strong>%d</strong>개의 <span class="flag %s">%s</span> 다국어 세트가 있습니다.]]></value>
 		<value xml:lang="en"><![CDATA[There are <strong>%d</strong> <span class="flag %s">%s</span> multilingual sets.]]></value>
@@ -1134,6 +1139,16 @@ Le module [Administration des Modules] montera tous les modules installés et vo
 		<value xml:lang="ko"><![CDATA[다국어 텍스트 해제]]></value>
 		<value xml:lang="en"><![CDATA[Remove multilingual text]]></value>
 		<value xml:lang="jp"><![CDATA[多言語テキスト解除]]></value>
+	</item>
+	<item name="msg_module_setting_not_saved">
+		<value xml:lang="ko"><![CDATA['%s' 설정을 저장하지 못했습니다.]]></value>
+		<value xml:lang="en"><![CDATA[The setting '%s' could not be saved.]]></value>
+		<value xml:lang="jp"><![CDATA[設定「%s」を保存できませんでした。]]></value>
+	</item>
+	<item name="about_module_setting_not_saved">
+		<value xml:lang="ko"><![CDATA[함께 저장한 다른 설정은 이미 바뀌었을 수 있고, 새로 만들거나 복사하던 모듈과 메뉴는 남아 있을 수 있습니다. 확인한 뒤 다시 저장해 주세요.]]></value>
+		<value xml:lang="en"><![CDATA[The other settings may have been changed already, and a module or menu item you were creating or copying may remain. Please check them and save again.]]></value>
+		<value xml:lang="jp"><![CDATA[一緒に保存した他の設定はすでに変わっている場合があり、作成中またはコピー中のモジュールやメニューが残っている場合があります。確認してからもう一度保存してください。]]></value>
 	</item>
 	<item name="use_site_default_skin">
 		<value xml:lang="ko"><![CDATA[사이트 기본 스킨 사용]]></value>

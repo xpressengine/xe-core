@@ -1162,6 +1162,34 @@ class DB
 	}
 
 	/**
+	 * Whether a select for update locks the rows of the tables until the end of the transaction. Only the InnoDB drivers send it
+	 * @param string[] $tables table names without the prefix
+	 * @return boolean FALSE if it is not known
+	 */
+	function supportsRowLock($tables)
+	{
+		return FALSE;
+	}
+
+	/**
+	 * Hold a name until the connection to the master ends, so that other requests can see whether this one is still working
+	 * @return string The same name for the whole request. Empty if the database cannot do it
+	 */
+	function holdName()
+	{
+		return '';
+	}
+
+	/**
+	 * @param string $name See holdName()
+	 * @return boolean FALSE only if it is certain that no other connection holds the name
+	 */
+	function isHeldByOther($name)
+	{
+		return TRUE;
+	}
+
+	/**
 	 * DB transaction rollback
 	 * this method is protected
 	 * @return boolean

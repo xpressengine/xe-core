@@ -5,7 +5,6 @@
 .progress-complete {visibility:hidden;background-color:#EAEAEA;color:#F15F5F;font-weight:bold;text-align:center;padding:3px;}
 .progress-cancel {visibility:hidden;background-color:#EAEAEA;color:#F15F5F;font-weight:bold;text-align:center;padding:3px;}
 .btn-proc { padding:40px 0; text-align:right;}
-.btn-proc label {float:right; margin-left:20px;}
 #spam_description {width:98%}
 </style>
 
@@ -16,12 +15,12 @@
 <form action="./" method="post" id="fo_management" onsubmit="return doSpammerManage();">
 <input type="hidden" name="module" value="member" />
 <input type="hidden" name="act" value="procMemberSpammerManage" />
-<input type="hidden" name="proc_type" value="" />
-<input type="hidden" name="member_srl" value="{$spammer_info->member_srl}" />
+<input type="hidden" name="proc_type" value="trash" />
+<input type="hidden" name="member_srl" value="{$member_srl}" />
 <input type="hidden" name="module_srl" value="{$module_srl}" />
 <input type="hidden" name="cnt_loop" value="1" />
 <div class="x_modal-body x_form-horizontal" style="max-height:none">
-	<div class="dot-line">{$lang->spammer_description}</div>
+	<div class="dot-line">{$lang->spammer_description}<p cond="!$is_comment_movable"><strong>{$lang->about_spammer_comment}</strong></p></div>
 	<div class="dot-line">{$lang->nick_name} : <span class="nick_name">{$spammer_info->nick_name}</span></div>
 
 	<div class="dot-line">
@@ -29,7 +28,6 @@
 		<textarea name="spam_description" id="spam_description" cols="400" rows="3"></textarea>
 	</div>
 	<div class="btn-proc" >
-		<label for="to_trash"><input type="checkbox" name="to_trash" value="Y" id="to_trash" />{$lang->spammer_move_to_trash}</label>
 		<button class="x_btn x_btn-danger" type="submit"/>{$lang->btn_spammer_delete_all}</button>
 	</div>
 
@@ -59,22 +57,19 @@ function doSpammerManage( args ) {
 		}
 
 		// reset form
-		args.proc_type = "trash";
-		if( jQuery('#to_trash').attr( 'checked' ) != "checked" )
-			args.proc_type = "hidden";
-
 		args.cnt_loop =1;
 
 		form_info = args;
 
 		jQuery('.progress-box').css('visibility','visible');
+		jQuery('.progress-complete').css('visibility','hidden');
 		jQuery('.progress-cancel').css('visibility','hidden');
 		jQuery('[type=submit]').hide();
 
 		bSpammerManageProc = true;
 	}
 
-	jQuery.exec_json( form_info.module + '.' + form_info.act, args, progressSpammerManage );
+	jQuery.exec_json( form_info.module + '.' + form_info.act, args, progressSpammerManage, resetSpammerManage );
 
 	return false; // don't page move
 }
@@ -89,23 +84,22 @@ function progressSpammerManage( data ) {
 		}
 		jQuery('#progressBar').width(data.progress + "%");
 		if(data.remain_count <= 0) {
-			jQuery('.progress-complete').css('visibility','visible');
+			var messages = ["{$lang->msg_spammer_complete}"];
+			var failed = parseInt( data.fail_comment ) + parseInt( data.fail_document );
+			if( data.reply_count > 0 ) messages.push( "{$lang->msg_spammer_left_reply}".replace( '%d', data.reply_count ) );
+			if( data.skip_comment > 0 ) messages.push( "{$lang->msg_spammer_left_comment}".replace( '%d', data.skip_comment ) );
+			if( failed > 0 ) messages.push( "{$lang->msg_spammer_left_failed}".replace( '%d', failed ) );
+			jQuery('.progress-complete').html( messages.join('<br />') ).css('visibility','visible');
 			jQuery('[type=submit]').show();
-			alert("{$lang->msg_spammer_complete}");
+			alert( messages.join('\n') );
 			return;
 		}
 
 		var args = data;
 
 		if( bSpammerManageProc == false ) {
-			jQuery('.progress-box').css('visibility','hidden');
 			jQuery('.progress-cancel').css('visibility','visible');
-
-			// reset progress values
-			jQuery('#document_count').html("");
-			jQuery('#document_percent').html("");
-			jQuery('#progressBar').width("0%");
-			jQuery('[type=submit]').show();
+			resetSpammerManage();
 
 			return;
 		}
@@ -113,6 +107,17 @@ function progressSpammerManage( data ) {
 
 	}, 500 );
 }
+
+function resetSpammerManage() {
+	jQuery('.progress-box').css('visibility','hidden');
+	jQuery('#document_count').html("");
+	jQuery('#document_percent').html("");
+	jQuery('#progressBar').width("0%");
+	jQuery('[type=submit]').show();
+}
+
+// exec_json() does not report a broken connection or a server error
+jQuery(document).ajaxError(resetSpammerManage);
 
 function cancelSpammerManage() {
 	bSpammerManageProc = false;

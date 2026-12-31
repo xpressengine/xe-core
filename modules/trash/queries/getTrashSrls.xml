@@ -1,0 +1,8 @@
+<query id="getTrashSrls" action="select">
+    <tables>
+        <table name="trash" />
+    </tables>
+    <columns>
+        <column name="trash_srl" />
+    </columns>
+</query>

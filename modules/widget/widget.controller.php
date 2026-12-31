@@ -11,6 +11,8 @@ class widgetController extends widget
 	// layout_javascript_mode include all the results into the javascript mode Sikkim
 	var $javascript_mode = false;
 	var $layout_javascript_mode = false;
+	// The page whose result is being cached. See transWidgetCodeForPageCache()
+	var $page_cache_srl = NULL;
 
 	// Where the cache files are created widget
 	var $cache_path = './files/cache/widget_cache/';
@@ -142,6 +144,11 @@ class widgetController extends widget
 		if($oDocument->isExists() && $oDocument->document_srl == $obj->document_srl)
 		{
 			if(!$oDocument->isGranted()) return new BaseObject(-1, 'msg_not_permitted');
+			// A copied page shows the documents of the original page. Edit them where they are instead of moving them to this page
+			$obj->module_srl = $oDocument->get('module_srl');
+			$origin_info = $oModuleModel->getModuleInfoByModuleSrl($obj->module_srl);
+			// Only the content is sent here, so a post of a board would lose its status, title and category
+			if($origin_info->module != 'page' && !$oLayoutModel->getLayout($obj->module_srl)) return new BaseObject(-1, 'msg_invalid_request');
 			$output = $oDocumentController->updateDocument($oDocument, $obj);
 		}
 		else
@@ -264,10 +271,28 @@ class widgetController extends widget
 		$oModuleController->replaceDefinedLangCode($content, $isReplaceLangCode);
 		// Check whether to include information about editing
 		$this->javascript_mode = $javascript_mode;
+		// Read the documents of the content widgets with one query
+		if(preg_match_all('!<(?:img|div)[^>]*widget=["\']widgetContent["\'][^>]*>!i', $content, $widgets) > 1 && preg_match_all('! document_srl=["\']([1-9][0-9]*)["\']!i', implode('', $widgets[0]), $srls))
+		{
+			getModel('document')->getDocuments(array_unique($srls[1]));
+		}
 		// Widget code box change
 		$content = preg_replace_callback('!<div([^\>]*)widget=([^\>]*?)\><div><div>((<img.*?>)*)!is', array($this,'transWidgetBox'), $content);
 		// Widget code information byeogyeong
 		$content = preg_replace_callback('!<img([^\>]*)widget=([^\>]*?)\>!is', array($this,'transWidget'), $content);
+
+		return $content;
+	}
+
+	/**
+	 * @brief Compile the widget code of a page whose result is cached for everyone who can open the page
+	 * A document with other readers is left out of the cache. triggerWidgetCompile() compiles it for each user.
+	 */
+	function transWidgetCodeForPageCache($content, $module_srl)
+	{
+		$this->page_cache_srl = $module_srl;
+		$content = $this->transWidgetCode($content);
+		$this->page_cache_srl = NULL;
 
 		return $content;
 	}
@@ -289,7 +314,43 @@ class widgetController extends widget
 		if(!$widget) return $matches[0];
 		unset($vars->widget);
 
+		if($this->_isLeftOutOfPageCache($widget, $vars)) return $matches[0];
+
 		return $this->execute($widget, $vars, $this->javascript_mode);
+	}
+
+	/**
+	 * @brief Whether the result of a widget is not the same for everyone who can open the page being cached
+	 */
+	private function _isLeftOutOfPageCache($widget, $vars)
+	{
+		if(!$this->page_cache_srl || $widget != 'widgetContent' || !$vars->document_srl) return false;
+
+		$oDocument = getModel('document')->getDocument($vars->document_srl);
+		return $oDocument->get('module_srl') != $this->page_cache_srl || $oDocument->getStatus() != 'PUBLIC';
+	}
+
+	/**
+	 * @brief Get the document of a content widget. It follows the grants on the module it belongs to
+	 */
+	private function _getDocumentContent($document_srl, $add_xe_content_class = true)
+	{
+		$oDocument = getModel('document')->getDocument($document_srl);
+		$module_srl = $oDocument->get('module_srl');
+
+		// The grants of the current page are already known
+		$current_module_info = Context::get('current_module_info');
+		$is_own_page = $current_module_info->module == 'page' && $current_module_info->module_srl == $module_srl;
+		$grant = $is_own_page ? Context::get('grant') : null;
+
+		if($oDocument->isExists() && !$oDocument->isReadable($grant))
+		{
+			// A faceoff layout keeps its documents under the number of the layout, which has no grants
+			$module_info = getModel('module')->getModuleInfoByModuleSrl($module_srl);
+			if($module_info->module) return Context::getLang('msg_not_permitted');
+		}
+
+		return $oDocument->getContent(false, false, false, $add_xe_content_class);
 	}
 
 	/**
@@ -305,6 +366,8 @@ class widgetController extends widget
 		$widget = $vars->widget;
 		if(!$widget) return $matches[0];
 		unset($vars->widget);
+
+		if($this->_isLeftOutOfPageCache($widget, $vars)) return $matches[0];
 
 		$vars->widgetbox_content = $matches[3];
 		return $this->execute($widget, $vars, $this->javascript_mode);
@@ -503,9 +566,7 @@ class widgetController extends widget
 				case 'widgetContent' :
 					if($args->document_srl)
 					{
-						$oDocumentModel = getModel('document');
-						$oDocument = $oDocumentModel->getDocument($args->document_srl);
-						$body = $oDocument->getContent(false,false,false, false);
+						$body = $this->_getDocumentContent($args->document_srl, false);
 					}
 					else
 					{
@@ -543,9 +604,7 @@ class widgetController extends widget
 				case 'widgetContent' :
 					if($args->document_srl)
 					{
-						$oDocumentModel = getModel('document');
-						$oDocument = $oDocumentModel->getDocument($args->document_srl);
-						$body = $oDocument->getContent(false,false,false);
+						$body = $this->_getDocumentContent($args->document_srl);
 					}
 					else
 					{

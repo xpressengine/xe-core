@@ -36,8 +36,12 @@
 			var content  = textNode.nodeValue;
 			var dummy    = $('<span>');
 
-			content = content.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-			content = content.replace(url_regex, '<a href="$1" target="_blank">$1</a>');
+			content = content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+			content = content.replace(url_regex, function(url) {
+				// These characters cannot be in an address, so the link ends before them
+				var href = url.split(/"|&lt;|&gt;/)[0];
+				return '<a href="' + href + '" target="_blank">' + href + '</a>' + url.substr(href.length);
+			});
 
 			$(textNode).before(dummy);
 			$(textNode).replaceWith(content);

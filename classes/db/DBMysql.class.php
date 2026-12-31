@@ -39,6 +39,9 @@ class DBMysql extends DB
 		'float' => 'float',
 	);
 
+	/** @var string|null See holdName() */
+	private $held_name = NULL;
+
 	/**
 	 * Constructor
 	 * @return void
@@ -270,6 +273,49 @@ class DBMysql extends DB
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Whether the engine of all the tables has transactions. A site with an InnoDB driver can still have MyISAM tables
+	 * @param string[] $tables table names without the prefix
+	 * @return boolean
+	 */
+	protected function _hasTransactionalTables($tables)
+	{
+		$names = array();
+		foreach($tables as $table) $names[] = "'" . $this->addQuotes($this->prefix . $table) . "'";
+
+		$result = $this->_query("select count(*) as count from information_schema.TABLES T inner join information_schema.ENGINES E on E.ENGINE = T.ENGINE"
+			. " where T.TABLE_SCHEMA = database() and T.TABLE_NAME in (" . implode(',', $names) . ") and E.TRANSACTIONS = 'YES'");
+		$row = $this->_fetch($result);
+
+		return is_object($row) && $row->count == count($names);
+	}
+
+	/**
+	 * Hold a name until the connection to the master ends. The server releases it, even if PHP is killed
+	 * There is only one name for a request, because MySQL before 5.7.5 releases the last name when a connection takes another one
+	 * @return string The same name for the whole request. Empty if the server refuses it
+	 */
+	function holdName()
+	{
+		if($this->held_name === NULL)
+		{
+			$name = 'xe.' . md5(uniqid(mt_rand(), TRUE));
+			$row = $this->_fetch($this->_query("select get_lock('" . $name . "', 0) as result"));
+			$this->held_name = is_object($row) && $row->result == 1 ? $name : '';
+		}
+		return $this->held_name;
+	}
+
+	/**
+	 * @param string $name See holdName()
+	 * @return boolean FALSE only if it is certain that no other connection holds the name
+	 */
+	function isHeldByOther($name)
+	{
+		$row = $this->_fetch($this->_query("select is_used_lock('" . $this->addQuotes($name) . "') as holder, connection_id() as me"));
+		return !is_object($row) || ($row->holder !== NULL && $row->holder != $row->me);
 	}
 
 	/**

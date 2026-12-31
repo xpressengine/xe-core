@@ -197,6 +197,110 @@ class fileAdminModel extends file
 			}
 		}
 	}
+
+	/**
+	 * Get the attachments that are saved under a module but belong to posts or comments of other modules
+	 *
+	 * An upload can be saved under a different module, such as one of the same name in another site.
+	 * The post decides the owner. For a comment, it is the post that the comment is on.
+	 *
+	 * @param int $module_srl
+	 * @return BaseObject The list is in 'file_srls'. An error means that the owners are unknown, not that there are none
+	 */
+	function getFilesOfOtherModules($module_srl)
+	{
+		$args = new stdClass();
+		$args->module_srl = $module_srl;
+		$file_srls = array();
+		foreach(array('file.getFilesOfOtherModuleDocuments', 'file.getFilesOfOtherModuleComments') as $query)
+		{
+			$output = DB::getInstance()->executeQuery($query, $args, NULL, 'master');
+			if(!$output->toBool()) return new BaseObject(-1, 'msg_file_owner_unknown');
+			foreach(is_object($output->data) ? array($output->data) : (array)$output->data as $file) $file_srls[] = $file->file_srl;
+		}
+
+		$output = $this->getTrashedFilesOfOtherModules($module_srl);
+		if(!$output->toBool()) return new BaseObject(-1, 'msg_file_owner_unknown');
+		$file_srls = array_merge($file_srls, $output->get('file_srls'));
+
+		$output = new BaseObject();
+		$output->add('file_srls', $file_srls);
+		return $output;
+	}
+
+	/**
+	 * The same for posts and comments in the trash
+	 *
+	 * They are not in their tables, and the attachments stay under the old module if the post of a trashed comment moves.
+	 * They can still be restored to the module of the post.
+	 *
+	 * @param int $module_srl
+	 * @return BaseObject The list is in 'file_srls'
+	 */
+	private function getTrashedFilesOfOtherModules($module_srl)
+	{
+		$oDB = DB::getInstance();
+		$oTrashModel = getModel('trash');
+		$result = new BaseObject();
+		$result->add('file_srls', array());
+
+		// The check before the deletion may not need the trash, but the deletion does, because the posts are gone by then. So tell now if it cannot be read
+		$args = new stdClass();
+		$args->lastSrl = 0;
+		$args->list_count = 1;
+		$output = $oTrashModel->getOrigins($args);
+		if(!$output->toBool()) return $output;
+
+		$args = new stdClass();
+		$args->module_srl = $module_srl;
+		$output = $oDB->executeQuery('file.getFilesWithoutTarget', $args, NULL, 'master');
+		if(!$output->toBool() || !$output->data) return $output->toBool() ? $result : $output;
+		$files = is_object($output->data) ? array($output->data) : $output->data;
+
+		// The trash has no index for the original number, so look through it once
+		$modules = $parents = array();
+		$args = new stdClass();
+		$args->lastSrl = 0;
+		$args->list_count = 1000;
+		do
+		{
+			$output = $oTrashModel->getOrigins($args);
+			if(!$output->toBool()) return $output;
+			$origins = $output->get('origins');
+			foreach($origins as $trash_srl => $origin)
+			{
+				$args->lastSrl = $trash_srl;
+				if($origin->module === 'comment') $parents[$origin->comment_srl] = $origin->document_srl;
+				elseif($origin->module === 'document') $modules[$origin->document_srl] = $origin->module_srl;
+			}
+		}
+		while(count($origins) == $args->list_count);
+
+		$documents = array();
+		foreach($files as $file)
+		{
+			$target = $file->upload_target_srl;
+			$documents[$file->file_srl] = $file->document_srl ? $file->document_srl : (isset($parents[$target]) ? $parents[$target] : $target);
+		}
+
+		// The post of a trashed comment can be in its table, which is newer than a copy in the trash
+		foreach(array_chunk(array_unique($documents), 1000) as $document_srls)
+		{
+			$args = new stdClass();
+			$args->document_srls = $document_srls;
+			$output = $oDB->executeQuery('document.getDocumentModules', $args, NULL, 'master');
+			if(!$output->toBool()) return $output;
+			foreach(is_object($output->data) ? array($output->data) : (array)$output->data as $document) $modules[$document->document_srl] = $document->module_srl;
+		}
+
+		$file_srls = array();
+		foreach($documents as $file_srl => $document_srl)
+		{
+			if(!empty($modules[$document_srl]) && $modules[$document_srl] != $module_srl) $file_srls[] = $file_srl;
+		}
+		$result->add('file_srls', $file_srls);
+		return $result;
+	}
 }
 /* End of file file.admin.model.php */
 /* Location: ./modules/file/file.admin.model.php */

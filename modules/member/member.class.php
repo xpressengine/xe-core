@@ -511,6 +511,35 @@ class member extends ModuleObject {
 		}
 		return $this->recordLoginError($error, $message);
 	}
+
+	/**
+	 * Spammer management denies the login to every site and cleans up the documents and comments of every module,
+	 * so only the super administrator can use it. An administrator is not a target.
+	 *
+	 * @param int $member_srl
+	 *
+	 * @return bool
+	**/
+	protected function isSpammerManageable($member_srl)
+	{
+		$logged_info = Context::get('logged_info');
+		if(!$member_srl || $logged_info->is_admin != 'Y') return FALSE;
+
+		$oMemberModel = getModel('member');
+		$member_info = $oMemberModel->getMemberInfoByMemberSrl($member_srl);
+		return $member_info->is_admin != 'Y';
+	}
+
+	/**
+	 * Others can reply while a comment is being moved to the trash. If the database cannot lock the document, the comment would go without its reply,
+	 * so spammer management leaves the comments
+	 *
+	 * @return bool
+	**/
+	protected function isSpammerCommentMovable()
+	{
+		return DB::getInstance()->supportsRowLock(array('documents', 'comments', 'comments_list'));
+	}
 }
 /* End of file member.class.php */
 /* Location: ./modules/member/member.class.php */

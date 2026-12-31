@@ -75,7 +75,8 @@ if(!class_exists('AddonMemberCaptcha', false))
 						$_SESSION['XE_VALIDATOR_ERROR'] = -1;
 						$_SESSION['XE_VALIDATOR_MESSAGE'] = Context::getLang('captcha_denied');
 						$_SESSION['XE_VALIDATOR_MESSAGE_TYPE'] = 'error';
-						$_SESSION['XE_VALIDATOR_RETURN_URL'] = Context::get('error_return_url');
+						// ModuleHandler checks this address later, but captcha_action ends the request before that
+						$_SESSION['XE_VALIDATOR_RETURN_URL'] = Context::get('captcha_action') ? '' : Context::get('error_return_url');
 						$ModuleHandler->_setInputValueToSession();
 					}
 				}

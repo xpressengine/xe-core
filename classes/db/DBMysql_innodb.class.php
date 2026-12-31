@@ -67,6 +67,16 @@ class DBMysql_innodb extends DBMysql
 	}
 
 	/**
+	 * Whether a select for update locks the rows of the tables until the end of the transaction
+	 * @param string[] $tables table names without the prefix
+	 * @return boolean
+	 */
+	function supportsRowLock($tables)
+	{
+		return $this->_hasTransactionalTables($tables);
+	}
+
+	/**
 	 * DB transaction rollback
 	 * this method is private
 	 * @return boolean

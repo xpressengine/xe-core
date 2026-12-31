@@ -35,10 +35,12 @@ class documentView extends document
 		// Create the document object. If the document module of basic data structures, write it all works .. -_-;
 		$oDocumentModel = getModel('document');
 		// Creates an object for displaying the selected document
-		$oDocument = $oDocumentModel->getDocument($document_srl, $this->grant->manager);
+		$oDocument = $oDocumentModel->getDocument($document_srl);
 		if(!$oDocument->isExists()) return new BaseObject(-1,'msg_invalid_request');
-		// Check permissions
-		if(!$oDocument->isAccessible()) return new BaseObject(-1,'msg_not_permitted');
+		// Check permissions. This session must have opened the document, and the user must still be able to read it
+		if(!$oDocument->isAccessible() || !$oDocument->isReadable()) return new BaseObject(-1,'msg_not_permitted');
+		// The point module hides the content on the document page only
+		if($_SESSION['banned_document'][$oDocument->document_srl]) return new BaseObject(-1,'msg_not_permitted');
 		// Information setting module
 		//Context::set('module_info', $module_info);	//module_info not use in UI
 		// Browser title settings

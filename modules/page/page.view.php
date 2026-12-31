@@ -34,11 +34,22 @@ class pageView extends page
 				{
 					$this->cache_file = sprintf("%sfiles/cache/opage/%d.%s.cache.php", _XE_PATH_, $this->module_info->module_srl, Context::getSslStatus());
 					$this->interval = (int)($this->module_info->page_caching_interval);
-					// The settings of other modules can have the same names, but anyone who manages them can save those
-					if($this->module_info->module == 'page') $this->path = $this->module_info->path;
+					$this->path = $this->_getStoredPath('path');
 					break;
 				}
 		}
+	}
+
+	/**
+	 * @brief The path in the settings of the page. $this->module_info can also have skin settings and settings of other modules with the same name,
+	 * and those can be saved by anyone who manages the module
+	 */
+	protected function _getStoredPath($name)
+	{
+		$oModuleModel = getModel('module');
+		$module_info = $oModuleModel->getModuleInfoByModuleSrl($this->module_info->module_srl);
+		if($module_info->module != 'page' || $module_info->page_type != 'OUTSIDE') return '';
+		return $module_info->{$name};
 	}
 
 	/**
@@ -75,7 +86,7 @@ class pageView extends page
 			else
 			{
 				$oWidgetController = getController('widget');
-				$page_content = $oWidgetController->transWidgetCode($this->module_info->content);
+				$page_content = $oWidgetController->transWidgetCodeForPageCache($this->module_info->content, $this->module_info->module_srl);
 				FileHandler::writeFile($this->cache_file, $page_content);
 			}
 		}
@@ -98,6 +109,7 @@ class pageView extends page
 		{
 			$document_srl = $this->module_info->document_srl;
 			$oDocument->setDocument($document_srl);
+			if(!$this->isReadableArticle($oDocument)) return Context::getLang('msg_not_permitted');
 			Context::set('document_srl', $document_srl);
 		}
 		Context::set('oDocument', $oDocument);

@@ -259,6 +259,11 @@ class pollController extends poll
 	function procPollGetList()
 	{
 		if(!Context::get('is_logged')) return new BaseObject(-1,'msg_not_permitted');
+
+		// The list has the user ID, name and IP address of the writers. Only the administrator who can open the poll list in the admin page gets it
+		$logged_info = Context::get('logged_info');
+		if($logged_info->is_admin !== 'Y' || (isset($_SESSION['denied_admin']) && $_SESSION['denied_admin'] === 'Y')) return new BaseObject(-1,'msg_not_permitted');
+
 		$pollSrls = Context::get('poll_srls');
 		if($pollSrls) $pollSrlList = explode(',', $pollSrls);
 
@@ -365,6 +370,8 @@ class pollController extends poll
 	{
 		$comment_srl = $obj->comment_srl;
 		if(!$comment_srl) return new BaseObject();
+		// Keep the poll, because the comment can be restored. It is deleted when the trash is emptied
+		if($obj->isMoveToTrash) return new BaseObject();
 		// Get the poll
 		$args = new stdClass();
 		$args->upload_target_srl = $comment_srl;

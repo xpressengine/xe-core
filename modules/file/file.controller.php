@@ -59,11 +59,13 @@ class fileController extends file
 		$upload_target_srl = intval(Context::get('uploadTargetSrl'));
 		if(!$upload_target_srl) $upload_target_srl = intval(Context::get('upload_target_srl'));
 		$module_srl = $this->module_srl;
-		// Exit a session if there is neither upload permission nor information
-		if(!$_SESSION['upload_info'][$editor_sequence]->enabled) exit();
+		// Stop if there is neither upload permission nor information
+		if(!$_SESSION['upload_info'][$editor_sequence]->enabled) return $this->stop('msg_file_upload_error');
 		// The target belongs to the editor session. A request may only repeat it, not choose another one
 		$session_target_srl = intval($_SESSION['upload_info'][$editor_sequence]->upload_target_srl);
 		if($upload_target_srl && $upload_target_srl !== $session_target_srl) return $this->stop('msg_invalid_request');
+		// A login has moved to a new session, which would not know a target made here
+		if(!$session_target_srl && isset($_SESSION['session_renewed'])) return $this->stop('msg_file_upload_error');
 		$upload_target_srl = $session_target_srl;
 		// Create if upload_target_srl is not defined in the session information
 		if(!$upload_target_srl) $_SESSION['upload_info'][$editor_sequence]->upload_target_srl = $upload_target_srl = getNextSequence();
@@ -105,14 +107,22 @@ class fileController extends file
 		$upload_target_srl = intval(Context::get('uploadTargetSrl'));
 		if(!$upload_target_srl) $upload_target_srl = intval(Context::get('upload_target_srl'));
 
-		// Exit a session if there is neither upload permission nor information
-		if(!$_SESSION['upload_info'][$editor_sequence]->enabled) exit();
-		// The target belongs to the editor session. A request may only repeat it, not choose another one
-		$session_target_srl = intval($_SESSION['upload_info'][$editor_sequence]->upload_target_srl);
-		if($upload_target_srl && $upload_target_srl !== $session_target_srl)
+		$error = '';
+		$session_target_srl = 0;
+		// Stop if there is neither upload permission nor information
+		if(!$_SESSION['upload_info'][$editor_sequence]->enabled) $error = 'msg_file_upload_error';
+		else
+		{
+			// The target belongs to the editor session. A request may only repeat it, not choose another one
+			$session_target_srl = intval($_SESSION['upload_info'][$editor_sequence]->upload_target_srl);
+			if($upload_target_srl && $upload_target_srl !== $session_target_srl) $error = 'msg_invalid_request';
+			// A login has moved to a new session, which would not know a target made here
+			elseif(!$session_target_srl && isset($_SESSION['session_renewed'])) $error = 'msg_file_upload_error';
+		}
+		if($error)
 		{
 			// Report through the same template as an upload error so that the callback is called
-			Context::set('uploaded_fileinfo', new BaseObject(-1, 'msg_invalid_request'));
+			Context::set('uploaded_fileinfo', new BaseObject(-1, $error));
 			Context::set('layout','none');
 			$this->setTemplatePath($this->module_path.'tpl');
 			$this->setTemplateFile('iframe');
@@ -289,6 +299,9 @@ class fileController extends file
 			if($file_module_config->allow_outlink != 'Y') return $this->stop('msg_not_allowed_outlink');
 		}
 
+		// The user must be able to read the document, the comment or the page
+		if(!$oFileModel->isReadableTarget($file_obj->upload_target_srl, $file_obj->member_srl)) return $this->stop('msg_not_permitted_download');
+
 		// Check if a permission for file download is granted
 		$downloadGrantCount = 0;
 		if(is_array($file_module_config->download_grant))
@@ -307,7 +320,9 @@ class fileController extends file
 				$columnList = array('module_srl', 'site_srl');
 				$module_info = $oModuleModel->getModuleInfoByModuleSrl($file_obj->module_srl, $columnList);
 
-				if(!$oModuleModel->isSiteAdmin($logged_info, $module_info->site_srl))
+				// NULL means the site of this request. Do not use it for a module which is gone
+				$site_srl = $file_obj->module_srl ? (int)$module_info->site_srl : NULL;
+				if(!$oModuleModel->isSiteAdmin($logged_info, $site_srl))
 				{
 					$oMemberModel =& getModel('member');
 					$member_groups = $oMemberModel->getMemberGroups($logged_info->member_srl, $module_info->site_srl);

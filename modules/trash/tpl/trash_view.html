@@ -1,13 +1,28 @@
 <div class="x_page-header">
 	<h1>{$lang->cmd_trash} {$lang->trash_description}</h1>
 </div>
+<div cond="$XE_VALIDATOR_MESSAGE && $XE_VALIDATOR_ID == 'modules/trash/tpl/trash_list/1'" class="message {$XE_VALIDATOR_MESSAGE_TYPE}">
+	<p>{$XE_VALIDATOR_MESSAGE}</p>
+</div>
+<form cond="$restore_stopped" action="./" method="post" class="message">
+	<input type="hidden" name="module" value="trash" />
+	<input type="hidden" name="act" value="procTrashAdminRestore" />
+	<input type="hidden" name="cart[]" value="{$oTrashVO->getTrashSrl()}" />
+	<input type="hidden" name="restore_token" value="{$restore_token}" />
+	<input type="hidden" name="xe_validator_id" value="modules/trash/tpl/trash_list/1" />
+	<p>{$restore_stopped === 'empty' ? $lang->msg_restore_emptied : sprintf($lang->about_restore_stopped, $restore_stopped)}</p>
+	<p><button type="submit" class="x_btn">{$restore_stopped === 'empty' ? $lang->cmd_restore_left : $lang->cmd_restore_stopped}</button></p>
+</form>
 <h2>{$lang->delete_info}</h2>
 <table class="x_table x_table-striped x_table-hover">
 	<col width="120">
 	<tr>
 		<th scope="col" class="nowr">{$lang->trasher}</th>
 		<td>
-		{htmlspecialchars($remover_info->nick_name)} <a href="#popup_menu_area" class="member_{$oTrashVO->getRemoverSrl()}" onclick="return false">[{$remover_info->user_id}]</a>
+			<block cond="isset($remover_info->member_srl)">
+				{htmlspecialchars($remover_info->nick_name)} <a href="#popup_menu_area" class="member_{$oTrashVO->getRemoverSrl()}" onclick="return false">[{$remover_info->user_id}]</a>
+			</block>
+			<span cond="!isset($remover_info->member_srl)">{$oTrashVO->getRemoverSrl() ? '#' . $oTrashVO->getRemoverSrl() : '-'}</span>
 		</td>
 	</tr>
 	<tr>
@@ -64,6 +79,7 @@
 	<input type="hidden" name="page" value="{$page}" />
 	<input type="hidden" name="is_all" value="false" />
 	<input type="hidden" name="origin_module" value="{$oTrashVO->getOriginModule()}" />
+	<input type="hidden" name="xe_validator_id" value="modules/trash/tpl/trash_list/1" />
 
 	<input type="hidden" name="cart[]" value="{$oTrashVO->getTrashSrl()}" />
 

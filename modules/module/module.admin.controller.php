@@ -128,6 +128,8 @@ class moduleAdminController extends module
 		$module_args = new stdClass();
 		$module_args->module_srl = $module_srl;
 		$output = executeQueryArray('module.getModuleGrants', $module_args);
+		// Without them the copy would be open to everyone
+		if(!$output->toBool()) return $this->_returnByProc($isProc, 'msg_error_occured');
 		$grant = array();
 		if($output->data)
 		{
@@ -138,6 +140,7 @@ class moduleAdminController extends module
 		$extra_args = new stdClass();
 		$extra_args->module_srl = $module_srl;
 		$extra_output = executeQueryArray('module.getModuleExtraVars', $extra_args);
+		if(!$extra_output->toBool()) return $this->_returnByProc($isProc, 'msg_error_occured');
 		$extra_vars = new stdClass();
 		if($extra_output->toBool() && is_array($extra_output->data))
 		{
@@ -227,11 +230,29 @@ class moduleAdminController extends module
 			}
 
 			// Grant module permissions
-			if(count($grant) > 0) $oModuleController->insertModuleGrants($module_srl, $grant);
-			$oModuleController->insertModuleExtraVars($module_srl, $clone_vars);
-
-			if($moduleSkinVars) $oModuleController->insertModuleSkinVars($module_srl, $moduleSkinVars);
-			if($moduleMobileSkinVars) $oModuleController->insertModuleMobileSkinVars($module_srl, $moduleMobileSkinVars);
+			$output = $oModuleController->insertModuleGrants($module_srl, $grant);
+			// Without transactions the copy stays, so save as much of it as possible
+			$extra_output = $oModuleController->insertModuleExtraVars($module_srl, $clone_vars);
+			if(!$output || $output->toBool()) $output = $extra_output;
+			$is_failed = $output && !$output->toBool();
+			$is_saved = TRUE;
+			if($is_failed)
+			{
+				$oDB->rollback();
+				$copied_args = new stdClass();
+				$copied_args->module_srl = $module_srl;
+				$copied = $oDB->executeQuery('module.getMidInfo', $copied_args, NULL, 'master');
+				$is_saved = !empty($copied->data);
+			}
+			if($is_saved && $moduleSkinVars) $oModuleController->insertModuleSkinVars($module_srl, $moduleSkinVars);
+			if($is_saved && $moduleMobileSkinVars) $oModuleController->insertModuleMobileSkinVars($module_srl, $moduleMobileSkinVars);
+			if($is_failed)
+			{
+				// The menu cache was written before the rollback.
+				$menuConfig = $oModuleModel->getModuleConfig('menu');
+				getAdminController('menu')->makeXmlFile($menuConfig->unlinked_menu_srl);
+				return $this->_returnByProc($isProc, $output->getMessage());
+			}
 
 			$triggerObj->moduleSrlList[] = $module_srl;
 		}
@@ -239,6 +260,9 @@ class moduleAdminController extends module
 		$output = ModuleHandler::triggerCall('module.procModuleAdminCopyModule', 'after', $triggerObj);
 
 		$oDB->commit();
+
+		// Not the number of the original module, which the menu would take for the copy
+		if(!$isProc && count($errorLog) > 0) return;
 
 		if(count($errorLog) > 0)
 		{
@@ -292,19 +316,6 @@ class moduleAdminController extends module
 		$columnList = array('module_srl', 'module');
 		$module_info = $oModuleModel->getModuleInfoByModuleSrl($module_srl, $columnList);
 		if(!$module_info) return new BaseObject(-1,'msg_invalid_request');
-		// Register Admin ID
-		$oModuleController->deleteAdminId($module_srl);
-		$admin_member = Context::get('admin_member');
-		if($admin_member)
-		{
-			$admin_members = explode(',',$admin_member);
-			foreach($admin_members as $admin_id)
-			{
-				$admin_id = trim($admin_id);
-				if(!$admin_id) continue;
-				$oModuleController->insertAdminId($module_srl, $admin_id);
-			}
-		}
 		// List permissions
 		$xml_info = $oModuleModel->getModuleActionXML($module_info->module);
 
@@ -343,12 +354,39 @@ class moduleAdminController extends module
 			$grant->{$group_srls} = array(); // dead code????
 		}
 
-		// Stored in the DB
-		$args = new stdClass();
-		$args->module_srl = $module_srl;
-		$output = executeQuery('module.deleteModuleGrants', $args);
-		if(!$output->toBool()) return $output;
-		// Permissions stored in the DB
+		// Stored in the DB. If one of them fails, keep the current managers and permissions
+		$oDB = DB::getInstance();
+		$oDB->begin();
+		$result = $oModuleController->replaceAdminIds($module_srl, Context::get('admin_member'));
+		$output = $this->_replaceGrants($module_srl, $grant);
+		if($result->toBool()) $result = $output;
+		if(!$result->toBool())
+		{
+			$oDB->rollback();
+			return $result;
+		}
+		$oDB->commit();
+		$this->setMessage('success_registed');
+	}
+
+	/**
+	 * @brief Save the permissions of a grant screen in place of the current ones. Unlike insertModuleGrants(), it keeps the one for all users (0)
+	 * @param int $module_srl
+	 * @param object $grant lists of group_srl by the name of the grant
+	 * @return object
+	 */
+	protected function _replaceGrants($module_srl, $grant)
+	{
+		$oDB = DB::getInstance();
+		$oDB->begin();
+
+		$result = getController('module')->deleteModuleGrants($module_srl);
+		if(!$result->toBool())
+		{
+			$oDB->rollback();
+			return $this->_createNotSavedError();
+		}
+
 		foreach($grant as $grant_name => $group_srls)
 		{
 			foreach($group_srls as $val)
@@ -358,10 +396,15 @@ class moduleAdminController extends module
 				$args->name = $grant_name;
 				$args->group_srl = $val;
 				$output = executeQuery('module.insertModuleGrant', $args);
-				if(!$output->toBool()) return $output;
+				// Go on with the others, because without transactions they would be lost too
+				if(!$output->toBool() && $result->toBool()) $result = $this->_createNotSavedError($grant_name);
 			}
 		}
-		$this->setMessage('success_registed');
+
+		if($result->toBool()) $oDB->commit();
+		else $oDB->rollback();
+
+		return $result;
 	}
 
 	/**
@@ -425,71 +468,44 @@ class moduleAdminController extends module
 			unset($obj->mid);
 			unset($obj->module);
 			unset($obj->_mode);
-			// Separately handle if a type of extra_vars is an image in the original skin_info
+			$old_images = $uploads = array();
 			if($skin_info->extra_vars)
 			{
 				foreach($skin_info->extra_vars as $vars)
 				{
-					if($vars->type!='image') continue;
+					if($vars->type != 'image') continue;
 
-					$image_obj = $obj->{$vars->name};
-					// Get a variable to delete
-					$del_var = $obj->{"del_".$vars->name};
-					unset($obj->{"del_".$vars->name});
-					if($del_var == 'Y')
-					{
-						$this->removeSkinImage($module_info->module_srl, $skin_vars[$vars->name]->value);
-						continue;
-					}
-					// Use the previous data if not uploaded
-					if(!$image_obj['tmp_name'])
-					{
-						$obj->{$vars->name} = $skin_vars[$vars->name]->value;
-						continue;
-					}
-					// Ignore if the file is not successfully uploaded
-					if(!is_uploaded_file($image_obj['tmp_name']) || !checkUploadedFile($image_obj['tmp_name']))
-					{
-						unset($obj->{$vars->name});
-						continue;
-					}
-					// Ignore if the file is not an image
-					if(!preg_match("/\.(jpg|jpeg|gif|png)$/i", $image_obj['name']))
-					{
-						unset($obj->{$vars->name});
-						continue;
-					}
-					// Upload the file to a path
-					$path = sprintf("./files/attach/images/%s/", $module_srl);
-					// Create a directory
-					if(!FileHandler::makeDir($path)) return false;
+					$name = $vars->name;
+					$image = isset($obj->$name) ? $obj->$name : NULL;
+					$old = isset($skin_vars[$name]->value) ? $skin_vars[$name]->value : NULL;
+					$delete = isset($obj->{'del_'.$name}) && $obj->{'del_'.$name} == 'Y';
+					unset($obj->{'del_'.$name}, $obj->$name);
 
-					$filename = $path.$image_obj['name'];
-					// Move the file
-					if(!move_uploaded_file($image_obj['tmp_name'], $filename))
+					if(!$delete)
 					{
-						unset($obj->{$vars->name});
-						continue;
+						if(!is_array($image) || (isset($image['error']) && $image['error'] == UPLOAD_ERR_NO_FILE))
+						{
+							if($old) $obj->$name = $old;
+							continue;
+						}
+						$file = $this->storeSkinImage($module_info->module_srl, $image);
+						if(!$file)
+						{
+							foreach($uploads as $uploaded) FileHandler::removeFile($uploaded);
+							Context::loadLang(_XE_PATH_ . 'modules/file/lang');
+							return new BaseObject(-1, 'msg_file_upload_error');
+						}
+						$uploads[] = $file;
+						$obj->$name = $file;
 					}
-					// Upload the file
-					$this->removeSkinImage($module_info->module_srl, $skin_vars[$vars->name]->value);
-					// Change a variable
-					unset($obj->{$vars->name});
-					$obj->{$vars->name} = $filename;
+					if($old && dirname($old) === './files/attach/images/' . $module_info->module_srl)
+					{
+						$old_images[$old] = $old;
+					}
 				}
 			}
-			// Load the entire skin of the module and then remove the image
-			/*
-			if($skin_info->extra_vars) {
-			foreach($skin_info->extra_vars as $vars) {
-			if($vars->type!='image') continue;
-			$value = $skin_vars[$vars->name];
-			if(file_exists($value)) @unlink($value);
-			}
-			}
-			*/
-			$oModuleController = getController('module');
 
+			$oModuleController = getController('module');
 			if($mode === 'M')
 			{
 				$output = $oModuleController->insertModuleMobileSkinVars($module_srl, $obj);
@@ -498,10 +514,12 @@ class moduleAdminController extends module
 			{
 				$output = $oModuleController->insertModuleSkinVars($module_srl, $obj);
 			}
-			if(!$output->toBool())
+
+			if($old_images || $uploads)
 			{
-				return $output;
+				$this->finishSkinImages($output->toBool(), $old_images, $uploads);
 			}
+			if(!$output->toBool()) return $output;
 		}
 
 		$this->setMessage('success_saved');
@@ -509,14 +527,51 @@ class moduleAdminController extends module
 	}
 
 	/**
-	 * @brief Remove an image of the skin settings, only from the folder the images are uploaded to
+	 * Reserve a new path so the current image survives a failed save.
 	 */
-	private function removeSkinImage($module_srl, $filename)
+	private function storeSkinImage($module_srl, $image)
 	{
-		if(dirname($filename) === './files/attach/images/' . $module_srl)
+		if(empty($image['name']) || basename($image['name']) !== $image['name']) return FALSE;
+		if(empty($image['tmp_name']) || !empty($image['error']) || !is_uploaded_file($image['tmp_name'])) return FALSE;
+		if(!preg_match('/\.(jpg|jpeg|gif|png)$/i', $image['name'], $match) || !checkUploadedFile($image['tmp_name'])) return FALSE;
+
+		$dir = './files/attach/images/' . $module_srl . '/';
+		if(!FileHandler::makeDir($dir)) return FALSE;
+		$file = $dir . $image['name'];
+		$handle = @fopen($file, 'x');
+		if(!$handle)
 		{
-			FileHandler::removeFile($filename);
+			$file = $dir . uniqid('skin_', TRUE) . $match[0];
+			$handle = @fopen($file, 'x');
 		}
+		if(!$handle) return FALSE;
+		fclose($handle);
+		if(move_uploaded_file($image['tmp_name'], $file)) return $file;
+		FileHandler::removeFile($file);
+		return FALSE;
+	}
+
+	/**
+	 * Copies and mobile skins may still use the previous image.
+	 */
+	private function finishSkinImages($saved, $old_images, $uploads)
+	{
+		$db = DB::getInstance();
+		$cleanup = function($committed) use ($db, $saved, $old_images, $uploads)
+		{
+			$files = ($saved && $committed) ? $old_images : $uploads;
+			foreach($files as $file)
+			{
+				$args = (object)array('value' => $file);
+				foreach(array('module.getSkinImageCount', 'module.getMobileSkinImageCount') as $query)
+				{
+					$refs = $db->executeQuery($query, $args, NULL, 'master');
+					if(!$refs->toBool() || !isset($refs->data->count) || (string)$refs->data->count !== '0') continue 2;
+				}
+				FileHandler::removeFile($file);
+			}
+		};
+		if(!$db->onTransactionEnd($cleanup)) $cleanup(TRUE);
 	}
 
 	/**
@@ -544,6 +599,7 @@ class moduleAdminController extends module
 			}
 		}
 
+		$errors = array();
 		foreach($module_srls as $module_srl)
 		{
 			$module_info = $oModuleModel->getModuleInfoByModuleSrl($module_srl, $columnList);
@@ -553,7 +609,9 @@ class moduleAdminController extends module
 				$module_info->{$val} = $vars->{$val};
 			}
 			$output = $oModuleController->updateModule($module_info);
+			if(!$output->toBool()) $errors[] = Context::getLang($output->getMessage());
 		}
+		if($errors) return new BaseObject(-1, implode(' ', array_unique($errors)));
 
 		$this->setMessage('success_registed');
 		if(!in_array(Context::getRequestMethod(),array('XMLRPC','JSON')))
@@ -631,27 +689,21 @@ class moduleAdminController extends module
 			$grant->{$group_srls} = array(); // dead code, too??
 		}
 
-		// Stored in the DB
+		// Stored in the DB. If one of them fails, keep the current permissions of all the modules
+		$oDB = DB::getInstance();
+		$oDB->begin();
+		$result = new BaseObject();
 		foreach($modules as $module_srl)
 		{
-			$args = new stdClass();
-			$args->module_srl = $module_srl;
-			$output = executeQuery('module.deleteModuleGrants', $args);
-			if(!$output->toBool()) continue;
-			// Permissions stored in the DB
-			foreach($grant as $grant_name => $group_srls)
-			{
-				foreach($group_srls as $val)
-				{
-					$args = new stdClass();
-					$args->module_srl = $module_srl;
-					$args->name = $grant_name;
-					$args->group_srl = $val;
-					$output = executeQuery('module.insertModuleGrant', $args);
-					if(!$output->toBool()) return $output;
-				}
-			}
+			$output = $this->_replaceGrants($module_srl, $grant);
+			if($result->toBool()) $result = $output;
 		}
+		if(!$result->toBool())
+		{
+			$oDB->rollback();
+			return $result;
+		}
+		$oDB->commit();
 		$this->setMessage('success_registed');
 		if(!in_array(Context::getRequestMethod(),array('XMLRPC','JSON')))
 		{
@@ -687,16 +739,39 @@ class moduleAdminController extends module
 		$args->lang_name = str_replace(' ','_',Context::get('lang_name'));
 		if(!empty($args->lang_name)) $args->name = $args->lang_name;
 
-		// if args->name is empty, random generate for user define language
-		if(empty($args->name)) $args->name = 'userLang'.date('YmdHis').''.sprintf('%03d', mt_rand(0, 100));
-
-		if(!$args->name) return new BaseObject(-1,'msg_invalid_request');
 		// Check whether a language code exists
-		$output = executeQueryArray('module.getLang', $args);
-		if(!$output->toBool()) return $output;
+		$is_existing = FALSE;
+		$is_copied = FALSE;
+		if(!empty($args->name))
+		{
+			$output = DB::getInstance()->executeQuery('module.getLang', $args, NULL, 'master');
+			if(!$output->toBool()) return $output;
+			$is_existing = !empty($output->data);
+
+			// The whole site uses the phrases, and it is not known where. The manager of a module gets a new one instead of changing it
+			if($is_existing && !getModel('module')->isSiteAdmin(Context::get('logged_info'), $args->site_srl))
+			{
+				$is_existing = FALSE;
+				$is_copied = TRUE;
+				$args->name = '';
+			}
+		}
+
+		// if args->name is empty, generate a name for user define language. The sequence keeps it from being one in use
+		if(empty($args->name)) $args->name = 'userLang'.date('YmdHis').getNextSequence();
+
+		$oDB = DB::getInstance();
+		$oDB->begin();
 		// If exists, clear the old values for updating
-		if($output->data) $output = executeQuery('module.deleteLang', $args);
-		if(!$output->toBool()) return $output;
+		if($is_existing)
+		{
+			$output = executeQuery('module.deleteLang', $args);
+			if(!$output->toBool())
+			{
+				$oDB->rollback();
+				return $output;
+			}
+		}
 		// Enter
 		$lang_supported = Context::get('lang_supported');
 		foreach($lang_supported as $key => $val)
@@ -713,13 +788,18 @@ class moduleAdminController extends module
 			if($args->value)
 			{
 				$output = executeQuery('module.insertLang', $args);
-				if(!$output->toBool()) return $output;
+				if(!$output->toBool())
+				{
+					$oDB->rollback();
+					return $output;
+				}
 			}
 		}
+		$oDB->commit();
 		$this->makeCacheDefinedLangCode($args->site_srl);
 
 		$this->add('name', $args->name);
-		$this->setMessage("success_saved", 'info');
+		$this->setMessage($is_copied ? 'msg_multilingual_copied' : 'success_saved', 'info');
 
 		$returnUrl = Context::get('success_return_url') ? Context::get('success_return_url') : getNotEncodedUrl('', 'module', $module, 'target', $target, 'act', 'dispModuleAdminLangcode');
 		$this->setRedirectUrl($returnUrl);

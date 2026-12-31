@@ -658,24 +658,17 @@ class memberView extends member
 	**/
 	function dispMemberSpammer()
 	{
-		if(!Context::get('is_logged')) return new BaseObject(-1,'msg_not_permitted');
-
-		$member_srl = Context::get('member_srl');
+		$member_srl = (int)Context::get('member_srl');
 		$module_srl = Context::get('module_srl');
 
-		// check grant
-		$oModuleModel = getModel('module');
-		$columnList = array('module_srl', 'module');
-		$module_info = $oModuleModel->getModuleInfoByModuleSrl($module_srl, $columnList);
-		$grant = $oModuleModel->getGrant($module_info, Context::get('logged_info'));
-
-		if(!$grant->manager) return new BaseObject(-1,'msg_not_permitted');
+		if(!$this->isSpammerManageable($member_srl)) return new BaseObject(-1,'msg_not_permitted');
 
 		$oMemberModel = getModel('member');
 
 		Context::loadLang('modules/document/lang/');
 		Context::set('spammer_info', $oMemberModel->getMemberInfoByMemberSrl($member_srl));
 		Context::set('module_srl', $module_srl);
+		Context::set('is_comment_movable', $this->isSpammerCommentMovable());
 
 		// Select Pop-up layout
 		$this->setLayoutPath('./common/tpl');

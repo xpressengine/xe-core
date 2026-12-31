@@ -64,6 +64,16 @@ describe('AutoLink functionality', {
 	"#test10 - include tild" : function() {
 		value_of( $('#test10 a').length ).should_be(1);
 		value_of( $('#test10 a').attr('href') ).should_be('http://www.xpressengine.com:8000/~user/?mid=def');
+	},
+	"#test11 - end the link before a quotation mark" : function() {
+		value_of( $('#test11 a').length ).should_be(1);
+		value_of( $('#test11 a').attr('href') ).should_be('http://xpressengine.com/');
+		value_of( $('#test11 a').get(0).attributes.length ).should_be(2);
+		value_of( $('#test11').text() ).should_be('http://xpressengine.com/"title="text" end');
+	},
+	"#test12 - keep the entities written as a text" : function() {
+		value_of( $('#test12 a').attr('href') ).should_be('http://xpressengine.com/?a=1&quot;&copy=2');
+		value_of( $('#test12').text() ).should_be('<http://xpressengine.com/?a=1&quot;&copy=2> &lt;b&gt;');
 	}
 });
 
@@ -107,6 +117,8 @@ describe('Autolink trigger', {
 	<div id="test8">Go to http://mygony.com</div>
 	<div id="test9">XEHub(http://xpressengine.com)</div>
 	<div id="test10">User homepage : http://www.xpressengine.com:8000/~user/?mid=def should be a link.</div>
+	<div id="test11">http://xpressengine.com/"title="text" end</div>
+	<div id="test12">&lt;http://xpressengine.com/?a=1&amp;quot;&amp;copy=2&gt; &amp;lt;b&amp;gt;</div>
 </div>
 </body>
 </html>

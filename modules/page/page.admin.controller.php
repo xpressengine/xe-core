@@ -94,6 +94,9 @@ class pageAdminController extends page
 		// Insert/update depending on module_srl
 		if(!$args->module_srl)
 		{
+			// The manager of a page can come here too, but only the administrator of the site can add one
+			$args->site_srl = (int)$args->site_srl;
+			if(!$oModuleModel->isSiteAdmin(Context::get('logged_info'), $args->site_srl)) return new BaseObject(-1, 'msg_not_permitted');
 			$output = $oModuleController->insertModule($args);
 			$msg_code = 'success_registed';
 		}
@@ -238,6 +241,13 @@ class pageAdminController extends page
 	 */
 	function procPageAdminInsertConfig()
 	{
+		// This is shared by every page, but the manager of a single page can call it
+		$logged_info = Context::get('logged_info');
+		if($logged_info->is_admin != 'Y')
+		{
+			return new BaseObject(-1, 'msg_not_permitted');
+		}
+
 		// Get the basic information
 		$args = Context::getRequestVars();
 		// Insert by creating the module Controller object
@@ -383,6 +393,9 @@ class pageAdminController extends page
 			$document_srl = $output->get('document_srl');
 		}
 
+		// 오류 발생시 멈춤
+		if(!$output->toBool()) return $output;
+
 		if(!isset($this->module_info->{$target}) || (isset($this->module_info->{$target}) && $this->module_info->{$target} !== $document_srl))
 		{
 			$oModuleController = getController('module');
@@ -390,11 +403,9 @@ class pageAdminController extends page
 			$oModuleModel = getModel('module');
 			$module_info = $oModuleModel->getModuleInfoByModuleSrl($this->module_info->module_srl);
 			$module_info->{$target} = $document_srl;
-			$oModuleController->updateModule($module_info);
+			$module_output = $oModuleController->updateModule($module_info);
+			if(!$module_output->toBool()) return $module_output;
 		}
-
-		// 오류 발생시 멈춤
-		if(!$output->toBool()) return $output;
 
 		// 결과를 리턴
 		$this->add('mid', Context::get('mid'));
