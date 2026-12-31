@@ -46,6 +46,18 @@ class XmlGenerater
 			return;
 		}
 
+		// XmlParser may expose a partial package if the response stops before dependencies.
+		if($params['act'] === 'getResourceapiInstallInfo')
+		{
+			$parser = xml_parser_create('UTF-8');
+			$complete = xml_parse($parser, $buff, TRUE);
+			xml_parser_free($parser);
+			if(!$complete)
+			{
+				return NULL;
+			}
+		}
+
 		$xml = new XmlParser();
 		$xmlDoc = $xml->parse($buff);
 		return $xmlDoc;

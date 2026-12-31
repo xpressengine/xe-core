@@ -112,7 +112,7 @@ class ModuleInstaller
 	/**
 	 * Download file from server
 	 *
-	 * @return void
+	 * @return bool
 	 */
 	function _download()
 	{
@@ -137,7 +137,56 @@ class ModuleInstaller
 		$postdata["module"] = "resourceapi";
 		$postdata["act"] = "procResourceapiDownload";
 		$buff = FileHandler::getRemoteResource($this->base_url, NULL, 3, "POST", "application/x-www-form-urlencoded", array(), array(), $postdata);
-		FileHandler::writeFile($this->download_file, $buff);
+		if(!is_string($buff) || strlen($buff) < 3)
+		{
+			return false;
+		}
+		return $this->_stageFile($this->download_file, $buff);
+	}
+
+	/**
+	 * Preserve a legacy subdirectory only under the registered extension root.
+	 * Ordinary names and core installations keep their existing directory handling.
+	 *
+	 * @param string $name Member name in the TAR
+	 * @return bool
+	 */
+	protected function _preserveDirectory($name)
+	{
+		$dir = dirname($name);
+		if(!preg_match('~[^a-zA-Z0-9_./-]~', $dir) || ini_get('safe_mode'))
+		{
+			return false;
+		}
+
+		$path = $this->package->path;
+		$root = basename($path) . '/';
+		return preg_match('~^\./(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*/)+[a-zA-Z0-9_][a-zA-Z0-9_.()+-]*$~D', $path)
+			&& strpos($name, $root) === 0
+			&& preg_match('~^(?:[a-zA-Z0-9_\x80-\xff][a-zA-Z0-9_ .()+\[\]\x80-\xff-]*/)+$~D', $dir . '/');
+	}
+
+	/**
+	 * Check temporary writes before copying any files to the installation.
+	 *
+	 * @param string $path Temporary file path
+	 * @param string $data File contents
+	 * @return bool
+	 */
+	function _stageFile($path, $data)
+	{
+		$prefix = $this->download_path . '/';
+		if(strpos($path, $prefix) === 0 && $this->_preserveDirectory(substr($path, strlen($prefix))))
+		{
+			$path = FileHandler::getRealPath($path);
+			$dir = dirname($path);
+			return (is_dir($dir) || @mkdir($dir, 0755, true))
+				&& @file_put_contents($path, $data, LOCK_EX) === strlen($data);
+		}
+
+		$path = FileHandler::getRealPath($path);
+		FileHandler::writeFile($path, $data);
+		return is_file($path) && filesize($path) === strlen($data);
 	}
 
 	/**
@@ -228,36 +277,42 @@ class ModuleInstaller
 	 */
 	function install()
 	{
-		$this->_download();
-		$file_list = $this->_unPack();
+		// Concurrent attempts must not reuse or remove each other's staged files.
+		$base_dir = $this->temp_dir;
+		$this->temp_dir .= uniqid('install-', true) . '/';
+		$file_list = $this->_download() === false ? false : $this->_unPack();
 		if(!$file_list)
 		{
-			FileHandler::removeDir($this->temp_dir);
-			return new BaseObject(-1, 'msg_package_files_missing');
+			$output = new BaseObject(-1, $file_list === false ? 'msg_incomplete_package' : 'msg_package_files_missing');
 		}
-		$output = $this->_copyDir($file_list);
-		if(!$output->toBool())
+		else
 		{
-			FileHandler::removeDir($this->temp_dir);
-			return $output;
+			$output = $this->_copyDir($file_list);
+			if($output->toBool())
+			{
+				$this->installModule();
+			}
 		}
-		$this->installModule();
 
 		FileHandler::removeDir($this->temp_dir);
-		return new BaseObject();
+		$this->temp_dir = $base_dir;
+		return $output;
 	}
 
 	/**
 	 * Untar a downloaded tar ball
 	 *
-	 * @return array Returns file list
+	 * @return array|false File list, or false on incomplete input or a failed temporary write.
 	 */
 	function _unPack()
 	{
 		require_once(_XE_PATH_ . 'libs/tar.class.php');
 
 		$oTar = new tar();
-		$oTar->openTAR($this->download_file);
+		if(!$oTar->openTAR($this->download_file) || !$oTar->hasEndMarker)
+		{
+			return false;
+		}
 
 		$_files = $oTar->files;
 		$file_list = array();
@@ -265,8 +320,15 @@ class ModuleInstaller
 		{
 			foreach($_files as $key => $info)
 			{
-				FileHandler::writeFile($this->download_path . "/" . $info['name'], $info['file']);
-				$file_list[] = $info['name'];
+				// All transport adapters strip the same three-byte core prefix.
+				$name = $info['name'];
+				if(($this->package->path === '.' && (strncmp($name, 'xe/', 3) !== 0 || strlen($name) === 3))
+					|| $name === '' || preg_match('~^/|(?:^|/)\.\.(?:/|$)|[\x00-\x1f\x7f:]~', str_replace('\\', '/', $name))
+					|| !$this->_stageFile($this->download_path . "/" . $name, $info['file']))
+				{
+					return false;
+				}
+				$file_list[] = $name;
 			}
 		}
 		return $file_list;
@@ -316,13 +378,146 @@ class ModuleInstaller
 		return $output;
 	}
 
+	/**
+	 * Write the version indicator only after the other files have succeeded.
+	 *
+	 * @param array $file_list Staged file names
+	 * @return void
+	 */
+	protected function _moveVersionLast(&$file_list)
+	{
+		$version_file = 'xe/config/config.inc.php';
+		if($this->package->path !== '.')
+		{
+			$model = getModel('autoinstall');
+			$type = $model->getTypeFromPath($this->package->path);
+			$version_file = basename($this->package->path) . $model->getConfigFilePath($type);
+		}
+
+		foreach($file_list as $key => $name)
+		{
+			// Some old archives include a current-directory segment in the name.
+			if(preg_replace('~(^|/)(?:\./)+~', '$1', $name) === $version_file)
+			{
+				unset($file_list[$key]);
+				$file_list[] = $name;
+				break;
+			}
+		}
+	}
+}
+
+/**
+ * FTP and SFTP write into the same installation tree visible to PHP.
+ */
+abstract class RemoteModuleInstaller extends ModuleInstaller
+{
+	abstract protected function _makeRemoteDirectory($path, $local);
+	abstract protected function _uploadFile($source, $target);
+
+	/**
+	 * @param string $path Local file name
+	 * @param string $remote Remote file name
+	 * @param int $size Staged byte count
+	 * @param string $source Staged file name
+	 * @return bool
+	 */
+	protected function _uploadComplete($path, $remote, $size, $source)
+	{
+		clearstatcache(true, $path);
+		if(@filesize($path) !== $size)
+		{
+			return false;
+		}
+
+		// The previous version can have the same size as the new file.
+		$digest = @hash_file('sha256', $source);
+		return $digest !== false && @hash_file('sha256', $path) === $digest;
+	}
+
+	/**
+	 * @param array $file_list Staged file names
+	 * @return BaseObject
+	 */
+	function _copyDir(&$file_list)
+	{
+		if(!$this->ftp_password)
+		{
+			return new BaseObject(-1, 'msg_ftp_password_input');
+		}
+
+		// A remote server may transcode a name before PHP can verify the target.
+		foreach($file_list as $name)
+		{
+			if(!preg_match('//u', $name))
+			{
+				return new BaseObject(-1, 'msg_remote_filename_encoding');
+			}
+		}
+
+		$this->_moveVersionLast($file_list);
+		$output = $this->_connect();
+		if(!$output->toBool())
+		{
+			return $output;
+		}
+
+		$root = (string)$this->ftp_info->ftp_root_path;
+		if($root !== '' && substr($root, -1) !== '/')
+		{
+			$root .= '/';
+		}
+		$attempted = array();
+		foreach($file_list as $name)
+		{
+			$file = $this->package->path === '.' ? substr($name, 3) : $this->target_path . '/' . $name;
+			$dir = '';
+			foreach(explode('/', dirname($file)) as $part)
+			{
+				if($part === '' || $part === '.')
+				{
+					continue;
+				}
+				$dir .= $part;
+				$local = FileHandler::getRealPath('./' . $dir);
+				if(!is_dir($local) && !$this->_makeRemoteDirectory($root . $dir, $local))
+				{
+					$output = new BaseObject(-1, 'msg_install_copy_failed');
+					break 2;
+				}
+				$dir .= '/';
+			}
+
+			$source = FileHandler::getRealPath($this->download_path . '/' . $name);
+			$path = FileHandler::getRealPath('./' . $file);
+			// Even a failed upload may have changed part of the destination.
+			$attempted[] = $path;
+			$size = @filesize($source);
+			if($size === false || !$this->_uploadFile($source, $root . $file))
+			{
+				$output = new BaseObject(-1, 'msg_install_copy_failed');
+				break;
+			}
+			if(!$this->_uploadComplete($path, $root . $file, $size, $source))
+			{
+				$output = new BaseObject(-1, 'msg_install_copy_failed');
+				break;
+			}
+		}
+
+		FileHandler::clearStatCache($attempted, true);
+		FileHandler::invalidateOpcache($attempted);
+		$this->_close();
+		return $output;
+	}
+
 }
 
 /**
  * Module installer for SFTP
  * @author XEHub (developers@xpressengine.com)
  */
-class SFTPModuleInstaller extends ModuleInstaller
+class SFTPModuleInstaller extends RemoteModuleInstaller
 {
 
 	/**
@@ -380,13 +575,23 @@ class SFTPModuleInstaller extends ModuleInstaller
 		{
 			$ftp_host = "127.0.0.1";
 		}
-		$this->connection = ssh2_connect($ftp_host, $this->ftp_info->ftp_port);
+		$this->connection = @ssh2_connect($ftp_host, $this->ftp_info->ftp_port);
+		if(!$this->connection)
+		{
+			return new BaseObject(-1, sprintf(Context::getLang('msg_ftp_not_connected'), 'host'));
+		}
 		if(!@ssh2_auth_password($this->connection, $this->ftp_info->ftp_user, $this->ftp_password))
 		{
+			$this->_close();
 			return new BaseObject(-1, 'msg_ftp_invalid_auth_info');
 		}
+		$this->sftp = @ssh2_sftp($this->connection);
+		if(!$this->sftp)
+		{
+			$this->_close();
+			return new BaseObject(-1, 'msg_sftp_not_supported');
+		}
 		$_SESSION['ftp_password'] = $this->ftp_password;
-		$this->sftp = ssh2_sftp($this->connection);
 		return new BaseObject();
 	}
 
@@ -397,7 +602,8 @@ class SFTPModuleInstaller extends ModuleInstaller
 	 */
 	function _close()
 	{
-
+		$this->sftp = NULL;
+		$this->connection = NULL;
 	}
 
 	/**
@@ -442,62 +648,42 @@ class SFTPModuleInstaller extends ModuleInstaller
 		return new BaseObject();
 	}
 
-	/**
-	 * Copy directory
-	 *
-	 * @param array $file_list File list to copy
-	 * @return BaseObject
-	 */
-	function _copyDir(&$file_list)
+	protected function _makeRemoteDirectory($path, $local)
 	{
-		if(!$this->ftp_password)
-		{
-			return new BaseObject(-1, 'msg_ftp_password_input');
-		}
-
-		$output = $this->_connect();
-		if(!$output->toBool())
-		{
-			return $output;
-		}
-		$target_dir = $this->ftp_info->ftp_root_path . $this->target_path;
-		$copied = array();
-
-		if(is_array($file_list))
-		{
-			foreach($file_list as $k => $file)
-			{
-				$org_file = $file;
-				if($this->package->path == ".")
-				{
-					$file = substr($file, 3);
-				}
-				$path = FileHandler::getRealPath("./" . $this->target_path . "/" . $file);
-				$pathname = dirname($target_dir . "/" . $file);
-
-				if(!file_exists(FileHandler::getRealPath($real_path)))
-				{
-					ssh2_sftp_mkdir($this->sftp, $pathname, 0755, TRUE);
-				}
-
-				ssh2_scp_send($this->connection, FileHandler::getRealPath($this->download_path . "/" . $org_file), $target_dir . "/" . $file);
-				$copied[] = $path;
-			}
-		}
-
-		FileHandler::clearStatCache($copied, true);
-		FileHandler::invalidateOpcache($copied);
-
-		return new BaseObject();
+		return @ssh2_sftp_mkdir($this->sftp, $path, 0755);
 	}
 
+	protected function _uploadFile($source, $target)
+	{
+		return @ssh2_scp_send($this->connection, $source, $target);
+	}
+
+	/**
+	 * Check the server after an early local read, then confirm the installed file.
+	 *
+	 * @param string $path Local file name
+	 * @param string $remote Remote file name
+	 * @param int $size Staged byte count
+	 * @param string $source Staged file name
+	 * @return bool
+	 */
+	protected function _uploadComplete($path, $remote, $size, $source)
+	{
+		if(parent::_uploadComplete($path, $remote, $size, $source))
+		{
+			return true;
+		}
+
+		$stat = @ssh2_sftp_stat($this->sftp, $remote);
+		return isset($stat['size']) && $stat['size'] == $size && parent::_uploadComplete($path, $remote, $size, $source);
+	}
 }
 
 /**
  * Module installer for PHP FTP
  * @author XEHub (developers@xpressengine.com)
  */
-class PHPFTPModuleInstaller extends ModuleInstaller
+class PHPFTPModuleInstaller extends RemoteModuleInstaller
 {
 
 	/**
@@ -613,111 +799,35 @@ class PHPFTPModuleInstaller extends ModuleInstaller
 		ftp_close($this->connection);
 	}
 
-	/**
-	 * Copy directory
-	 *
-	 * @param array $file_list File list to copy
-	 * @return BaseObject
-	 */
-	function _copyDir(&$file_list)
+	protected function _makeRemoteDirectory($path, $local)
 	{
-		if(!$this->ftp_password)
+		if(!@ftp_mkdir($this->connection, $path))
 		{
-			return new BaseObject(-1, 'msg_ftp_password_input');
+			return false;
 		}
-
-		$output = $this->_connect();
-		if(!$output->toBool())
+		// Some FTP servers create the requested mode but do not support SITE CHMOD.
+		if(strtoupper(substr(PHP_OS, 0, 3)) === 'WIN' || (@fileperms($local) & 0777) === 0755)
 		{
-			return $output;
+			return true;
 		}
-
-		if(!$this->target_path)
+		if(function_exists('ftp_chmod'))
 		{
-			$this->target_path = '.';
+			return @ftp_chmod($this->connection, 0755, $path);
 		}
-		if(substr($this->download_path, -1) == '/')
-		{
-			$this->download_path = substr($this->download_path, 0, -1);
-		}
-		$target_dir = $this->ftp_info->ftp_root_path . $this->target_path;
-		$copied = array();
-
-		if(is_array($file_list))
-		{
-			foreach($file_list as $k => $file)
-			{
-				if(!$file)
-				{
-					continue;
-				}
-				$org_file = $file;
-				if($this->package->path == ".")
-				{
-					$file = substr($file, 3);
-				}
-				$path = FileHandler::getRealPath("./" . $this->target_path . "/" . $file);
-				$path_list = explode('/', dirname($this->target_path . "/" . $file));
-
-				$real_path = "./";
-				$ftp_path = $this->ftp_info->ftp_root_path;
-
-				for($i = 0; $i < count($path_list); $i++)
-				{
-					if($path_list == "")
-					{
-						continue;
-					}
-					$real_path .= $path_list[$i] . "/";
-					$ftp_path .= $path_list[$i] . "/";
-					if(!file_exists(FileHandler::getRealPath($real_path)))
-					{
-						if(!@ftp_mkdir($this->connection, $ftp_path))
-						{
-							return new BaseObject(-1, "msg_make_directory_failed");
-						}
-
-						if(strtoupper(substr(PHP_OS, 0, 3)) !== 'WIN')
-						{
-							if(function_exists('ftp_chmod'))
-							{
-								if(!ftp_chmod($this->connection, 0755, $ftp_path))
-								{
-									return new BaseObject(-1, "msg_permission_adjust_failed");
-								}
-							}
-							else
-							{
-								if(!ftp_site($this->connection, "CHMOD 755 " . $ftp_path))
-								{
-									return new BaseObject(-1, "msg_permission_adjust_failed");
-								}
-							}
-						}
-					}
-				}
-				if(!ftp_put($this->connection, $target_dir . '/' . $file, FileHandler::getRealPath($this->download_path . "/" . $org_file), FTP_BINARY))
-				{
-					return new BaseObject(-1, "msg_ftp_upload_failed");
-				}
-				$copied[] = $path;
-			}
-		}
-
-		FileHandler::clearStatCache($copied, true);
-		FileHandler::invalidateOpcache($copied);
-
-		$this->_close();
-		return new BaseObject();
+		return @ftp_site($this->connection, 'CHMOD 755 ' . $path);
 	}
 
+	protected function _uploadFile($source, $target)
+	{
+		return @ftp_put($this->connection, $target, $source, FTP_BINARY);
+	}
 }
 
 /**
  * Module installer for FTP
  * @author XEHub (developers@xpressengine.com)
  */
-class FTPModuleInstaller extends ModuleInstaller
+class FTPModuleInstaller extends RemoteModuleInstaller
 {
 
 	/**
@@ -824,72 +934,19 @@ class FTPModuleInstaller extends ModuleInstaller
 		$this->oFtp->ftp_quit();
 	}
 
-	/**
-	 * Copy directory
-	 *
-	 * @param array $file_list File list to copy
-	 * @return BaseObject
-	 */
-	function _copyDir(&$file_list)
+	protected function _makeRemoteDirectory($path, $local)
 	{
-		if(!$this->ftp_password)
+		if(!$this->oFtp->ftp_mkdir($path))
 		{
-			return new BaseObject(-1, 'msg_ftp_password_input');
+			return false;
 		}
-
-		$output = $this->_connect();
-		if(!$output->toBool())
-		{
-			return $output;
-		}
-
-		$oFtp = &$this->oFtp;
-		$target_dir = $this->ftp_info->ftp_root_path . $this->target_path;
-
-		$copied = array();
-
-		if(is_array($file_list))
-		{
-			foreach($file_list as $k => $file)
-			{
-				$org_file = $file;
-				if($this->package->path == ".")
-				{
-					$file = substr($file, 3);
-				}
-				$path = FileHandler::getRealPath("./" . $this->target_path . "/" . $file);
-				$path_list = explode('/', dirname($this->target_path . "/" . $file));
-
-				$real_path = "./";
-				$ftp_path = $this->ftp_info->ftp_root_path;
-
-				for($i = 0; $i < count($path_list); $i++)
-				{
-					if($path_list == "")
-					{
-						continue;
-					}
-					$real_path .= $path_list[$i] . "/";
-					$ftp_path .= $path_list[$i] . "/";
-					if(!file_exists(FileHandler::getRealPath($real_path)))
-					{
-						$oFtp->ftp_mkdir($ftp_path);
-						$oFtp->ftp_site("CHMOD 755 " . $ftp_path);
-					}
-				}
-				$oFtp->ftp_put($target_dir . '/' . $file, FileHandler::getRealPath($this->download_path . "/" . $org_file));
-				$copied[] = $path;
-			}
-		}
-
-		FileHandler::clearStatCache($copied, true);
-		FileHandler::invalidateOpcache($copied);
-
-		$this->_close();
-
-		return new BaseObject();
+		return (@fileperms($local) & 0777) === 0755 || $this->oFtp->ftp_site('CHMOD 755 ' . $path);
 	}
 
+	protected function _uploadFile($source, $target)
+	{
+		return $this->oFtp->ftp_put($target, $source);
+	}
 }
 
 /**
@@ -979,45 +1036,96 @@ class DirectModuleInstaller extends ModuleInstaller
 		{
 			return $output;
 		}
-		$target_dir = $this->target_path;
 		$copied = array();
+		$files = array();
+		$this->_moveVersionLast($file_list);
 
-		if(is_array($file_list))
+		// Check every destination before creating any directories.
+		foreach($file_list as $name)
 		{
-			foreach($file_list as $k => $file)
+			$file = $this->package->path === '.' ? substr($name, 3) : $name;
+			$path = FileHandler::getRealPath('./' . $this->target_path . '/' . $file);
+			$dir = dirname($path);
+			while(!file_exists($dir) && !is_link($dir) && dirname($dir) !== $dir)
 			{
-				$org_file = $file;
-				if($this->package->path == ".")
-				{
-					$file = substr($file, 3);
-				}
-				$path = FileHandler::getRealPath("./" . $this->target_path . "/" . $file);
-				$path_list = explode('/', dirname($this->target_path . "/" . $file));
-				$real_path = "./";
-
-				for($i = 0; $i < count($path_list); $i++)
-				{
-					if($path_list == "")
-					{
-						continue;
-					}
-					$real_path .= $path_list[$i] . "/";
-					if(!file_exists(FileHandler::getRealPath($real_path)))
-					{
-						FileHandler::makeDir($real_path);
-					}
-				}
-				FileHandler::copyFile( FileHandler::getRealPath($this->download_path . "/" . $org_file), FileHandler::getRealPath("./" . $target_dir . '/' . $file));
-				$copied[] = $path;
+				$dir = dirname($dir);
 			}
+			if(!is_dir($dir) || !is_writable($dir) || is_dir($path))
+			{
+				$this->_close();
+				return new BaseObject(-1, 'msg_install_copy_failed');
+			}
+			$files[$name] = $path;
+		}
+
+		foreach($files as $name => $path)
+		{
+			$dir = dirname($path);
+			if(!is_dir($dir))
+			{
+				if($this->_preserveDirectory($name))
+				{
+					@mkdir($dir, 0755, true);
+				}
+				else
+				{
+					FileHandler::makeDir($dir);
+				}
+			}
+			$source = FileHandler::getRealPath($this->download_path . '/' . $name);
+			if(!$this->_replaceFile($source, $path))
+			{
+				$output = new BaseObject(-1, 'msg_install_copy_failed');
+				break;
+			}
+			$copied[] = $path;
 		}
 
 		FileHandler::clearStatCache($copied, true);
 		FileHandler::invalidateOpcache($copied);
-
 		$this->_close();
+		return $output;
+	}
 
-		return new BaseObject();
+	/**
+	 * Publish only a complete file on the destination filesystem.
+	 *
+	 * @param string $source Staged file
+	 * @param string $target Installation path
+	 * @return bool
+	 */
+	protected function _replaceFile($source, $target)
+	{
+		$dir = realpath(dirname($target));
+		$size = @filesize($source);
+		if($dir === false || $size === false)
+		{
+			return false;
+		}
+		// Keep an existing file's access bits. New files follow the site's umask.
+		$mode = 0666 & ~umask();
+		if(!is_link($target) && is_file($target))
+		{
+			$existing = @fileperms($target);
+			if($existing === false)
+			{
+				return false;
+			}
+			$mode = $existing & 0777;
+		}
+		$temp = @tempnam($dir, '.xe-');
+		if($temp === false)
+		{
+			return false;
+		}
+		$ok = realpath(dirname($temp)) === $dir && @copy($source, $temp);
+		FileHandler::clearStatCache($temp);
+		if($ok && @filesize($temp) === $size && @chmod($temp, $mode) && @rename($temp, $target))
+		{
+			return true;
+		}
+		@unlink($temp);
+		return false;
 	}
 
 }
